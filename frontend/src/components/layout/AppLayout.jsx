@@ -34,10 +34,14 @@ export default function AppLayout() {
   // close the mobile sidebar when the route changes
   useEffect(() => { setOpen(false); }, [location.pathname]);
 
-  // red badge on "Reminders" = instalments due + contracts expiring + follow-ups due
+  // red badge on "Reminders" = instalments due + contracts expiring + follow-ups due.
+  // Loaded once and refreshed every 5 minutes (not on every page change, to keep navigation fast).
   useEffect(() => {
-    emiApi.reminders(7).then((r) => setReminderCount(r.installments.length + r.renewals.length + r.followups.length)).catch(() => {});
-  }, [location.pathname]);
+    const load = () => emiApi.reminders(7).then((r) => setReminderCount(r.installments.length + r.renewals.length + r.followups.length)).catch(() => {});
+    load();
+    const timer = setInterval(load, 5 * 60 * 1000);
+    return () => clearInterval(timer);
+  }, []);
 
   const title = TITLES[`/${location.pathname.split('/')[1]}`] || 'DcAMC';
 
