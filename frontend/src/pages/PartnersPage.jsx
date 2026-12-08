@@ -3,7 +3,7 @@
 // cash to whom so that everyone ends up holding exactly their share.
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Pencil, Plus, FileText, ArrowLeftRight, Info } from 'lucide-react';
+import { Pencil, Plus, Minus, FileText, ArrowLeftRight, Info } from 'lucide-react';
 import { accountsApi } from '../api/index.js';
 import { useFetch } from '../hooks/useFetch.js';
 import { useForm } from '../hooks/useForm.js';
@@ -38,7 +38,7 @@ export default function PartnersPage() {
   const navigate = useNavigate();
   const [range, setRange] = useState({ from: '', to: '' });
   const { data, loading, error, reload } = useFetch(() => accountsApi.hisab(range), [range]);
-  const [edit, setEdit] = useState(null);       // account row being edited, or {} for new
+  const [edit, setEdit] = useState(null);       // account row being edited (the 3 partners are fixed; no add button)
   const [voucher, setVoucher] = useState(null); // defaults for the voucher form
   if (loading && !data) return <Spinner />;
   if (error) return <div className="card card-body text-danger">{error}</div>;
@@ -52,9 +52,8 @@ export default function PartnersPage() {
       <PageHeader title="Partners & Hisab" subtitle="Profit of the period, each partner's share, who holds whose money, and each partner's own balance"
         actions={<>
           <Button variant="secondary" icon={ArrowLeftRight} onClick={() => setVoucher({ vchType: 'TRANSFER' })}>Transfer</Button>
-          <Button variant="secondary" icon={Plus} onClick={() => setVoucher({ vchType: 'DRAWING' })}>Drawing</Button>
-          <Button variant="secondary" icon={Plus} onClick={() => setVoucher({ vchType: 'CAPITAL' })}>Capital in</Button>
-          <Button icon={Plus} onClick={() => setEdit({})}>Add partner</Button>
+          <Button variant="secondary" icon={Minus} title="Partner took money for personal use" onClick={() => setVoucher({ vchType: 'DRAWING' })}>Drawing</Button>
+          <Button variant="secondary" icon={Plus} title="Partner put their own money into the firm" onClick={() => setVoucher({ vchType: 'CAPITAL' })}>Capital in</Button>
         </>} />
 
       <div className="toolbar">
@@ -121,7 +120,7 @@ export default function PartnersPage() {
   );
 }
 
-/** Add / edit an account (partner or company): name, share %, opening balance */
+/** Edit an account (partner or company): name, share %, opening balance. Partners are fixed, so there is no add button. */
 function AccountModal({ open, account, onClose, onSaved }) {
   const toast = useToast();
   const isEdit = !!account?.ID;
