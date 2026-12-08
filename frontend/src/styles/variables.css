@@ -1,0 +1,48 @@
+/* =====================================================================
+   Design tokens — every colour, spacing and radius used in the app.
+   Change a value here and the whole UI follows.
+   ===================================================================== */
+:root {
+  /* brand */
+  --primary: #1f4e8c;
+  --primary-dark: #163a69;
+  --primary-light: #e8f0fb;
+  --primary-ring: rgba(31, 78, 140, 0.25);
+
+  /* surfaces */
+  --bg: #f4f6fa;
+  --surface: #ffffff;
+  --surface-muted: #f8fafc;
+  --border: #e3e8ef;
+  --border-strong: #cbd5e1;
+
+  /* text */
+  --text: #1b2330;
+  --text-muted: #64718a;
+  --text-light: #94a3b8;
+  --on-primary: #ffffff;
+
+  /* status */
+  --success: #1e9e5a;
+  --success-bg: #e6f6ed;
+  --warning: #c77d05;
+  --warning-bg: #fdf3e0;
+  --danger: #d64545;
+  --danger-bg: #fcebeb;
+  --info: #2a7fd4;
+  --info-bg: #e7f1fc;
+  --neutral: #64718a;
+  --neutral-bg: #eef2f6;
+
+  /* shape */
+  --radius-sm: 6px;
+  --radius: 10px;
+  --radius-lg: 14px;
+  --shadow: 0 1px 3px rgba(16, 24, 40, 0.06), 0 1px 2px rgba(16, 24, 40, 0.04);
+  --shadow-lg: 0 10px 30px rgba(16, 24, 40, 0.14);
+
+  /* layout */
+  --sidebar-width: 248px;
+  --topbar-height: 60px;
+  --font: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}

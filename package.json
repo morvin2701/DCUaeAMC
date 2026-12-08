@@ -1,0 +1,19 @@
+{
+  "name": "dcuaeamc",
+  "version": "1.0.0",
+  "private": true,
+  "description": "DcAMC — DataCare AMC Manager. Root package for Vercel: the API in api/index.js runs the Express app from backend/, the frontend is built from frontend/.",
+  "type": "module",
+  "scripts": {
+    "build": "cd frontend && npm install && npm run build"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.21.2",
+    "jsonwebtoken": "^9.0.2",
+    "mssql": "^11.0.1"
+  },
+  "engines": { "node": "22.x" }
+}

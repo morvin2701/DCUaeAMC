@@ -1,0 +1,22 @@
+{
+  "name": "dcamc-backend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "DcAMC — DataCare's AMC book: customers, vouchers, EMI reminders, leads, partner hisab (Node.js + Express + SQL Server)",
+  "type": "module",
+  "main": "src/server.js",
+  "scripts": {
+    "dev": "node --watch src/server.js",
+    "start": "node src/server.js",
+    "db:apply": "node scripts/applySchema.js"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.21.2",
+    "jsonwebtoken": "^9.0.2",
+    "mssql": "^11.0.1"
+  },
+  "engines": { "node": ">=20" }
+}
