@@ -27,7 +27,7 @@ export default function OutstandingPage() {
       </div>
       <Card className="mt-16" title="Customer-wise outstanding" tight>
         <DataTable loading={loading} rows={data?.rows || []} emptyText="Nobody owes anything. 🎉" columns={[
-          { key: 'NAME', header: 'Customer', render: (c) => <><div className="fw-600">{c.NAME}</div><div className="small text-muted">{[c.CONTACT_PERSON, c.MOBILE, c.CITY].filter(Boolean).join(' · ')}</div></> },
+          { key: 'NAME', header: 'Customer', render: (c) => <><div className="fw-600">{c.NAME}{c.HDD && <span className="text-muted small mono"> · {c.HDD}</span>}</div><div className="small text-muted">{[c.CONTACT_PERSON, c.MOBILE, c.CITY].filter(Boolean).join(' · ')}</div></> },
           { key: 'SOFTWARE_VERSION', header: 'Version' },
           { key: 'END_DATE', header: 'Contract ends', render: (c) => fmtDate(c.END_DATE) },
           { key: 'LAST_RECEIPT_DATE', header: 'Last receipt', render: (c) => fmtDate(c.LAST_RECEIPT_DATE) },

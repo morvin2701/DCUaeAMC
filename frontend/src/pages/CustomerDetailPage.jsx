@@ -38,7 +38,7 @@ export default function CustomerDetailPage() {
   return (
     <>
       <PageHeader
-        title={<span className="flex items-center gap-12"><Link to="/customers" className="btn btn-ghost btn-icon"><ArrowLeft size={18} /></Link>{c.NAME} <Badge tone={toneOf(c.STATUS)}>{label(c.STATUS)}</Badge></span>}
+        title={<span className="flex items-center gap-12"><Link to="/customers" className="btn btn-ghost btn-icon"><ArrowLeft size={18} /></Link>{c.NAME} {c.HDD && <Badge tone="neutral"><span className="mono">{c.HDD}</span></Badge>} <Badge tone={toneOf(c.STATUS)}>{label(c.STATUS)}</Badge></span>}
         subtitle={[c.CONTACT_PERSON, c.MOBILE, c.EMAIL, c.CITY].filter(Boolean).join(' · ')}
         actions={<>
           <Button variant="secondary" icon={Receipt} onClick={() => setVoucher({ defaults: { vchType: 'RECEIPT', customerId: c.ID } })}>Receive payment</Button>
@@ -57,6 +57,7 @@ export default function CustomerDetailPage() {
       <div className="grid grid-3 mt-16">
         <Card title="Software & server">
           <dl className="kv">
+            <dt>HDD code</dt><dd className="mono">{c.HDD || '—'}</dd>
             <dt>Software</dt><dd>{c.SOFTWARE_NAME || '—'}</dd>
             <dt>Version</dt><dd>{c.SOFTWARE_VERSION || '—'}</dd>
             <dt>Software amount</dt><dd>{fmtMoney(c.SOFTWARE_AMOUNT)}</dd>

@@ -10,12 +10,12 @@ import { Button, Field, FormSection, Modal } from './ui/index.jsx';
 const VERSIONS = ['BASIC', 'PRO', 'ADVANCE', 'ENTERPRISE'];
 const MODES = ['CASH', 'BANK', 'CHEQUE', 'ONLINE', 'OTHER'];
 const empty = {
-  name: '', contactPerson: '', mobile: '', email: '', address: '', city: '', country: 'UAE',
+  name: '', hdd: '', contactPerson: '', mobile: '', email: '', address: '', city: '', country: 'UAE',
   softwareName: 'DataCare Jewellery ERP', softwareVersion: 'BASIC', serverDetails: '', softwareAmount: '', amcAmount: '', startDate: today(), status: 'ACTIVE', notes: '',
   advanceAmount: '', advanceAccountId: '', advanceDate: today(), advanceMode: 'CASH',
 };
 const fromRow = (c) => ({
-  name: c.NAME, contactPerson: c.CONTACT_PERSON || '', mobile: c.MOBILE || '', email: c.EMAIL || '', address: c.ADDRESS || '', city: c.CITY || '', country: c.COUNTRY || '',
+  name: c.NAME, hdd: c.HDD || '', contactPerson: c.CONTACT_PERSON || '', mobile: c.MOBILE || '', email: c.EMAIL || '', address: c.ADDRESS || '', city: c.CITY || '', country: c.COUNTRY || '',
   softwareName: c.SOFTWARE_NAME || '', softwareVersion: c.SOFTWARE_VERSION || '', serverDetails: c.SERVER_DETAILS || '', softwareAmount: c.SOFTWARE_AMOUNT, amcAmount: c.AMC_AMOUNT,
   startDate: c.START_DATE || '', status: c.STATUS, notes: c.NOTES || '',
 });
@@ -58,13 +58,14 @@ export default function CustomerForm({ open, onClose, onSaved, customer }) {
       </>}>
       <form id="customer-form" onSubmit={save} className="form-stack">
         <FormSection title="Customer" description="Who they are and how to reach them" cols={3}>
-          <Field label="Jeweller / shop name" required><input className="input" name="name" value={v.name} onChange={f.onChange} required autoFocus placeholder="Al Noor Jewellers" /></Field>
+          <Field label="Jeweller / shop name" required className="span-2"><input className="input" name="name" value={v.name} onChange={f.onChange} required autoFocus placeholder="Al Noor Jewellers" /></Field>
+          <Field label="Customer HDD code" hint="Unique code of this installation"><input className="input mono" name="hdd" value={v.hdd} onChange={(e) => f.set('hdd', e.target.value.toUpperCase())} placeholder="DC0001WBST" maxLength={20} style={{ textTransform: 'uppercase' }} /></Field>
           <Field label="Contact person"><input className="input" name="contactPerson" value={v.contactPerson} onChange={f.onChange} placeholder="Owner / party name" /></Field>
           <Field label="Mobile"><input className="input" name="mobile" value={v.mobile} onChange={f.onChange} placeholder="05x xxx xxxx" /></Field>
           <Field label="Email"><input className="input" type="email" name="email" value={v.email} onChange={f.onChange} placeholder="name@shop.ae" /></Field>
           <Field label="City"><input className="input" name="city" value={v.city} onChange={f.onChange} placeholder="Dubai" /></Field>
           <Field label="Country"><input className="input" name="country" value={v.country} onChange={f.onChange} /></Field>
-          <Field label="Address" className="full"><input className="input" name="address" value={v.address} onChange={f.onChange} placeholder="Shop no., building, area" /></Field>
+          <Field label="Address"><input className="input" name="address" value={v.address} onChange={f.onChange} placeholder="Shop no., building, area" /></Field>
         </FormSection>
 
         <FormSection title="Software & contract" description="End date is automatic: start + 1 year − 1 day" cols={3}>

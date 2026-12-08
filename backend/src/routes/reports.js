@@ -47,7 +47,7 @@ r.get('/reports/categories', wrap(async (req, res) => {
 
 // GET /api/reports/outstanding — every customer with a balance, biggest first
 r.get('/reports/outstanding', wrap(async (_req, res) => {
-  const rows = (await query(`SELECT c.ID, c.NAME, c.CONTACT_PERSON, c.MOBILE, c.CITY, c.SOFTWARE_VERSION, c.STATUS, c.END_DATE, ${CUSTOMER_TOTALS_SQL} FROM CUSTOMER c`))
+  const rows = (await query(`SELECT c.ID, c.NAME, c.HDD, c.CONTACT_PERSON, c.MOBILE, c.CITY, c.SOFTWARE_VERSION, c.STATUS, c.END_DATE, ${CUSTOMER_TOTALS_SQL} FROM CUSTOMER c`))
     .map(withOutstanding).filter((c) => Math.abs(c.OUTSTANDING) >= 0.01).sort((a, b) => b.OUTSTANDING - a.OUTSTANDING);
   const totals = {
     billed: round2(rows.reduce((s, c) => s + Number(c.TOTAL_BILLED), 0)),

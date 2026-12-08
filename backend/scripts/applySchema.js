@@ -24,8 +24,10 @@ async function applyScripts() {
   for (const f of files) {
     if (done.has(f)) { console.log(`skip   ${f}`); continue; }
     const text = readFileSync(join(sqlDir, f), 'utf8');
-    // .batch() allows several statements in one go (CREATE TABLE …; CREATE INDEX …)
-    await pool.request().batch(text);
+    // .batch() allows several statements in one go (CREATE TABLE …; CREATE INDEX …).
+    // A line with only "GO" splits the file into separate batches (needed when a later
+    // statement uses a column the earlier statement just added).
+    for (const part of text.split(/^\s*GO\s*$/im)) if (part.trim()) await pool.request().batch(part);
     await exec('INSERT INTO SCHEMA_VER (SCRIPT_NAME) VALUES (@f)', { f });
     console.log(`apply  ${f}`);
   }

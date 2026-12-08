@@ -18,6 +18,7 @@ export default function CustomersPage() {
   const totals = rows.reduce((t, c) => ({ billed: t.billed + Number(c.TOTAL_BILLED), received: t.received + Number(c.TOTAL_RECEIVED), out: t.out + c.OUTSTANDING }), { billed: 0, received: 0, out: 0 });
 
   const columns = [
+    { key: 'HDD', header: 'HDD', render: (c) => c.HDD ? <Badge tone="neutral"><span className="mono">{c.HDD}</span></Badge> : <span className="text-light">—</span> },
     { key: 'NAME', header: 'Customer', render: (c) => <><div className="fw-600">{c.NAME}</div><div className="small text-muted">{[c.CONTACT_PERSON, c.CITY].filter(Boolean).join(' · ')}</div></> },
     { key: 'MOBILE', header: 'Contact', render: (c) => <><div>{c.MOBILE || '—'}</div><div className="small text-muted">{c.EMAIL}</div></> },
     { key: 'SOFTWARE_VERSION', header: 'Software', render: (c) => <><div>{c.SOFTWARE_VERSION || '—'}</div><div className="small text-muted">{c.SOFTWARE_NAME}</div></> },
@@ -35,7 +36,7 @@ export default function CustomersPage() {
         <div className="toolbar" style={{ padding: '14px 18px 0' }}>
           <div className="search" style={{ position: 'relative' }}>
             <Search size={16} style={{ position: 'absolute', left: 10, top: 11, color: 'var(--text-light)' }} />
-            <input className="input" style={{ paddingLeft: 32, width: '100%' }} placeholder="Search name, contact, mobile, city, version…" value={search} onChange={(e) => setSearch(e.target.value)} />
+            <input className="input" style={{ paddingLeft: 32, width: '100%' }} placeholder="Search name, HDD code, contact, mobile, city…" value={search} onChange={(e) => setSearch(e.target.value)} />
           </div>
           <select className="select" value={status} onChange={(e) => setStatus(e.target.value)}>
             <option value="">All statuses</option><option value="ACTIVE">Active</option><option value="INACTIVE">Inactive</option>
@@ -46,7 +47,7 @@ export default function CustomersPage() {
         {!loading && rows.length === 0 && !search && !status
           ? <EmptyState icon={Users} title="No customers yet" text="Add your first customer to start tracking software, AMC and payments." action={<Button icon={Plus} onClick={() => setFormOpen(true)}>New customer</Button>} />
           : <DataTable columns={columns} rows={rows} loading={loading} onRowClick={(c) => navigate(`/customers/${c.ID}`)} emptyText="No customers match this search."
-              footer={<tr><td colSpan={4}>Total</td><td className="num">{fmtMoney(totals.billed)}</td><td className="num">{fmtMoney(totals.received)}</td><td className="num">{fmtMoney(totals.out)}</td><td /></tr>} />}
+              footer={<tr><td colSpan={5}>Total</td><td className="num">{fmtMoney(totals.billed)}</td><td className="num">{fmtMoney(totals.received)}</td><td className="num">{fmtMoney(totals.out)}</td><td /></tr>} />}
       </Card>
       <CustomerForm open={formOpen} onClose={() => setFormOpen(false)} onSaved={(r) => { reload(); if (r.id) navigate(`/customers/${r.id}`); }} />
     </>

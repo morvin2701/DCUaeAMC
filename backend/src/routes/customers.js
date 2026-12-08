@@ -12,6 +12,7 @@ const r = Router();
 function readCustomer(body) {
   const c = {
     name: text(body, 'name', { required: true, max: 150, label: 'Customer name' }),
+    hdd: (text(body, 'hdd', { max: 20, label: 'HDD code' }) || '').toUpperCase().replace(/\s+/g, '') || null, // unique installation code, e.g. DC0001WBST
     contactPerson: text(body, 'contactPerson', { max: 100 }),
     mobile: text(body, 'mobile', { max: 20 }),
     email: text(body, 'email', { max: 100 }),
@@ -34,12 +35,19 @@ function readCustomer(body) {
 
 const SELECT = `SELECT c.*, ${CUSTOMER_TOTALS_SQL} FROM CUSTOMER c`;
 
+/** The HDD code must be unique: refuse one that another customer already carries. */
+async function assertHddFree(hdd, exceptId = 0) {
+  if (!hdd) return;
+  const other = await one('SELECT ID, NAME FROM CUSTOMER WHERE HDD = @hdd AND ID <> @id', { hdd, id: exceptId });
+  if (other) throw badRequest(`HDD code ${hdd} already belongs to ${other.NAME}.`);
+}
+
 // GET /api/customers?search=&status=ACTIVE
 r.get('/customers', wrap(async (req, res) => {
   const search = `%${String(req.query.search || '').trim()}%`;
   const status = ['ACTIVE', 'INACTIVE'].includes(String(req.query.status || '').toUpperCase()) ? String(req.query.status).toUpperCase() : null;
   const rows = await query(`${SELECT}
-    WHERE (@search = '%%' OR c.NAME LIKE @search OR c.CONTACT_PERSON LIKE @search OR c.MOBILE LIKE @search OR c.EMAIL LIKE @search OR c.CITY LIKE @search OR c.SOFTWARE_VERSION LIKE @search)
+    WHERE (@search = '%%' OR c.NAME LIKE @search OR c.HDD LIKE @search OR c.CONTACT_PERSON LIKE @search OR c.MOBILE LIKE @search OR c.EMAIL LIKE @search OR c.CITY LIKE @search OR c.SOFTWARE_VERSION LIKE @search)
       AND (@status IS NULL OR c.STATUS = @status)
     ORDER BY c.NAME`, { search, status });
   res.json({ success: true, rows: rows.map(withOutstanding) });
@@ -72,12 +80,13 @@ r.post('/customers', wrap(async (req, res) => {
   const advanceDate = dateField(req.body, 'advanceDate') || c.startDate || today();
   const advanceMode = oneOf(req.body, 'advanceMode', ['CASH', 'BANK', 'CHEQUE', 'ONLINE', 'OTHER'], { def: 'CASH' });
 
+  await assertHddFree(c.hdd);
   const trx = await begin();
   try {
-    const row = await one(`INSERT INTO CUSTOMER (NAME, CONTACT_PERSON, MOBILE, EMAIL, ADDRESS, CITY, COUNTRY, SOFTWARE_NAME, SOFTWARE_VERSION, SERVER_DETAILS,
+    const row = await one(`INSERT INTO CUSTOMER (NAME, HDD, CONTACT_PERSON, MOBILE, EMAIL, ADDRESS, CITY, COUNTRY, SOFTWARE_NAME, SOFTWARE_VERSION, SERVER_DETAILS,
         SOFTWARE_AMOUNT, AMC_AMOUNT, START_DATE, END_DATE, STATUS, NOTES)
       OUTPUT INSERTED.ID
-      VALUES (@name, @contactPerson, @mobile, @email, @address, @city, @country, @softwareName, @softwareVersion, @serverDetails,
+      VALUES (@name, @hdd, @contactPerson, @mobile, @email, @address, @city, @country, @softwareName, @softwareVersion, @serverDetails,
         @softwareAmount, @amcAmount, @startDate, @endDate, @status, @notes)`,
       { ...c, softwareAmount: money(c.softwareAmount), amcAmount: money(c.amcAmount), startDate: date(c.startDate), endDate: date(c.endDate) }, trx);
     const id = row.ID;
@@ -100,9 +109,10 @@ r.put('/customers/:id', wrap(async (req, res) => {
   const id = idParam(req.params.id);
   if (!(await one('SELECT ID FROM CUSTOMER WHERE ID = @id', { id }))) throw notFound('Customer not found');
   const c = readCustomer(req.body);
+  await assertHddFree(c.hdd, id);
   const trx = await begin();
   try {
-    await exec(`UPDATE CUSTOMER SET NAME = @name, CONTACT_PERSON = @contactPerson, MOBILE = @mobile, EMAIL = @email, ADDRESS = @address, CITY = @city, COUNTRY = @country,
+    await exec(`UPDATE CUSTOMER SET NAME = @name, HDD = @hdd, CONTACT_PERSON = @contactPerson, MOBILE = @mobile, EMAIL = @email, ADDRESS = @address, CITY = @city, COUNTRY = @country,
         SOFTWARE_NAME = @softwareName, SOFTWARE_VERSION = @softwareVersion, SERVER_DETAILS = @serverDetails, SOFTWARE_AMOUNT = @softwareAmount, AMC_AMOUNT = @amcAmount,
         START_DATE = @startDate, END_DATE = @endDate, STATUS = @status, NOTES = @notes, UPDATED_AT = SYSUTCDATETIME() WHERE ID = @id`,
       { ...c, id, softwareAmount: money(c.softwareAmount), amcAmount: money(c.amcAmount), startDate: date(c.startDate), endDate: date(c.endDate) }, trx);

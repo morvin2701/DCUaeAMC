@@ -136,7 +136,7 @@ export default function VoucherForm({ open, onClose, onSaved, voucher, defaults 
             <Field label="Customer">
               <select className="select" name="customerId" value={v.customerId} onChange={(e) => { f.set('customerId', e.target.value); f.set('installmentId', ''); }}>
                 <option value="">— none —</option>
-                {customers.map((c) => <option key={c.ID} value={c.ID}>{c.NAME}</option>)}
+                {customers.map((c) => <option key={c.ID} value={c.ID}>{c.NAME}{c.HDD ? ` (${c.HDD})` : ''}</option>)}
               </select>
             </Field>
             <Field label="Outstanding"><div className="readonly">{selectedCustomer ? fmtMoney(selectedCustomer.OUTSTANDING) : '—'}</div></Field>
