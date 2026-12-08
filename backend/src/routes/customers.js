@@ -70,15 +70,24 @@ r.get('/customers/:id', wrap(async (req, res) => {
   res.json({ success: true, customer, invoices, receipts, plans });
 }));
 
-// POST /api/customers — creates the customer, its SOFTWARE invoice and (optionally) an advance receipt voucher
+// POST /api/customers — creates the customer, its SOFTWARE invoice and (optionally) the receipt taken at installation
 r.post('/customers', wrap(async (req, res) => {
   const c = readCustomer(req.body);
-  // Advance taken at the time of installation (optional). It is saved as a normal RECEIPT voucher.
-  const advance = amount(req.body, 'advanceAmount', { label: 'Advance amount' });
-  const advanceAccountId = advance > 0 ? int(req.body.advanceAccountId).value : null;
-  if (advance > 0 && !advanceAccountId) throw badRequest('Choose who received the advance.');
-  const advanceDate = dateField(req.body, 'advanceDate') || c.startDate || today();
-  const advanceMode = oneOf(req.body, 'advanceMode', ['CASH', 'BANK', 'CHEQUE', 'ONLINE', 'OTHER'], { def: 'CASH' });
+  // Payment at installation (optional): FULL = whole software amount paid, PART = an advance, NONE = nothing yet.
+  // Whatever was received is saved as a normal RECEIPT voucher so outstanding = invoice − receipts works as usual.
+  const paymentType = oneOf(req.body, 'paymentType', ['NONE', 'FULL', 'PART'], { def: 'NONE' });
+  let paid = 0;
+  if (paymentType === 'FULL') {
+    if (!(c.softwareAmount > 0)) throw badRequest('Enter the software amount before marking it fully paid.');
+    paid = c.softwareAmount;
+  } else if (paymentType === 'PART') {
+    paid = amount(req.body, 'paymentAmount', { required: true, min: 0.01, label: 'Advance amount' });
+    if (c.softwareAmount > 0 && paid >= c.softwareAmount) throw badRequest('Advance is the full amount — choose "Full payment" instead.');
+  }
+  const paymentAccountId = paid > 0 ? int(req.body.paymentAccountId).value : null;
+  if (paid > 0 && !paymentAccountId) throw badRequest('Choose who received the payment.');
+  const paymentDate = dateField(req.body, 'paymentDate') || c.startDate || today();
+  const paymentMode = oneOf(req.body, 'paymentMode', ['CASH', 'BANK', 'CHEQUE', 'ONLINE', 'OTHER'], { def: 'CASH' });
 
   await assertHddFree(c.hdd);
   const trx = await begin();
@@ -94,10 +103,12 @@ r.post('/customers', wrap(async (req, res) => {
       await exec(`INSERT INTO INVOICE (CUSTOMER_ID, INV_DATE, INV_TYPE, DESCRIPTION, AMOUNT) VALUES (@id, @d, 'SOFTWARE', @desc, @amt)`,
         { id, d: date(c.startDate || today()), desc: `Software installation${c.softwareVersion ? ` (${c.softwareVersion})` : ''}`, amt: money(c.softwareAmount) }, trx);
     }
-    if (advance > 0) {
+    if (paid > 0) {
+      const full = paymentType === 'FULL';
       await exec(`INSERT INTO VOUCHER (VCH_NO, VCH_DATE, VCH_TYPE, AMOUNT, ACCOUNT_ID, CUSTOMER_ID, CATEGORY, PAY_MODE, NARRATION)
-        VALUES (@no, @d, 'RECEIPT', @amt, @acc, @id, 'Advance', @mode, 'Advance received at installation')`,
-        { no: await nextVoucherNo(trx), d: date(advanceDate), amt: money(advance), acc: advanceAccountId, id, mode: advanceMode }, trx);
+        VALUES (@no, @d, 'RECEIPT', @amt, @acc, @id, @cat, @mode, @narration)`,
+        { no: await nextVoucherNo(trx), d: date(paymentDate), amt: money(paid), acc: paymentAccountId, id, mode: paymentMode,
+          cat: full ? 'Software' : 'Advance', narration: full ? 'Full payment received at installation' : 'Advance received at installation' }, trx);
     }
     await trx.commit();
     res.status(201).json({ success: true, id, message: 'Customer created.' });

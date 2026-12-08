@@ -1,18 +1,19 @@
 // Add / edit a customer (party master). The end date is calculated live from the start date.
-// On create you can also record the advance received at installation (becomes a receipt voucher).
+// On create you can also record the payment taken at installation: none, FULL (software amount paid in one go)
+// or PART (an advance). Either becomes a normal RECEIPT voucher against the customer.
 import { useEffect, useState } from 'react';
 import { accountsApi, customersApi } from '../api/index.js';
 import { useForm } from '../hooks/useForm.js';
 import { useToast } from '../context/ToastContext.jsx';
 import { contractEnd, fmtDate, fmtMoney, today } from '../utils/format.js';
-import { Button, Field, FormSection, Modal } from './ui/index.jsx';
+import { Badge, Button, Field, FormSection, Modal, Segmented } from './ui/index.jsx';
 
 const VERSIONS = ['BASIC', 'PRO', 'ADVANCE', 'ENTERPRISE'];
 const MODES = ['CASH', 'BANK', 'CHEQUE', 'ONLINE', 'OTHER'];
 const empty = {
   name: '', hdd: '', contactPerson: '', mobile: '', email: '', address: '', city: '', country: 'UAE',
   softwareName: 'DataCare Jewellery ERP', softwareVersion: 'BASIC', serverDetails: '', softwareAmount: '', amcAmount: '', startDate: today(), status: 'ACTIVE', notes: '',
-  advanceAmount: '', advanceAccountId: '', advanceDate: today(), advanceMode: 'CASH',
+  paymentType: 'NONE', paymentAmount: '', paymentAccountId: '', paymentDate: today(), paymentMode: 'CASH',
 };
 const fromRow = (c) => ({
   name: c.NAME, hdd: c.HDD || '', contactPerson: c.CONTACT_PERSON || '', mobile: c.MOBILE || '', email: c.EMAIL || '', address: c.ADDRESS || '', city: c.CITY || '', country: c.COUNTRY || '',
@@ -27,8 +28,11 @@ export default function CustomerForm({ open, onClose, onSaved, customer }) {
   const [saving, setSaving] = useState(false);
   const isEdit = !!customer;
   const v = f.values;
-  const advance = Number(v.advanceAmount) || 0;
-  const remaining = (Number(v.softwareAmount) || 0) - advance;
+  // Payment at installation: FULL always equals the software amount, PART is whatever was typed.
+  const softwareAmount = Number(v.softwareAmount) || 0;
+  const paid = v.paymentType === 'FULL' ? softwareAmount : v.paymentType === 'PART' ? Number(v.paymentAmount) || 0 : 0;
+  const remaining = softwareAmount - paid;
+  const partTooBig = v.paymentType === 'PART' && paid >= softwareAmount && softwareAmount > 0;
 
   useEffect(() => {
     if (!open) return;
@@ -52,7 +56,10 @@ export default function CustomerForm({ open, onClose, onSaved, customer }) {
   return (
     <Modal open={open} onClose={onClose} size="wide" title={isEdit ? 'Edit customer' : 'New customer'} subtitle={isEdit ? customer.NAME : 'Party master — a jeweller we installed software for'}
       footer={<>
-        {!isEdit && <span className="left">Outstanding after advance: <strong>{fmtMoney(remaining)}</strong></span>}
+        {!isEdit && <span className="left">
+          {v.paymentType === 'FULL' && softwareAmount > 0 ? <>Outstanding: <strong>{fmtMoney(0)}</strong> <Badge tone="success">Fully paid</Badge></>
+            : <>Outstanding after payment: <strong>{fmtMoney(remaining)}</strong></>}
+        </span>}
         <Button variant="secondary" onClick={onClose}>Cancel</Button>
         <Button type="submit" form="customer-form" loading={saving}>{isEdit ? 'Save changes' : 'Create customer'}</Button>
       </>}>
@@ -86,16 +93,29 @@ export default function CustomerForm({ open, onClose, onSaved, customer }) {
         </FormSection>
 
         {!isEdit && (
-          <FormSection title="Advance received" description="Optional — saved as a receipt voucher against this customer" cols={4}>
-            <Field label="Advance amount (AED)"><input className="input" type="number" step="0.01" min="0" name="advanceAmount" value={v.advanceAmount} onChange={f.onChange} placeholder="0.00" /></Field>
-            <Field label="Received by" required={advance > 0}>
-              <select className="select" name="advanceAccountId" value={v.advanceAccountId} onChange={f.onChange} required={advance > 0} disabled={!advance}>
-                <option value="">— choose —</option>
-                {accounts.map((a) => <option key={a.ID} value={a.ID}>{a.NAME}</option>)}
-              </select>
-            </Field>
-            <Field label="Date"><input className="input" type="date" name="advanceDate" value={v.advanceDate} onChange={f.onChange} disabled={!advance} /></Field>
-            <Field label="Mode"><select className="select" name="advanceMode" value={v.advanceMode} onChange={f.onChange} disabled={!advance}>{MODES.map((m) => <option key={m} value={m}>{m.charAt(0) + m.slice(1).toLowerCase()}</option>)}</select></Field>
+          <FormSection title="Payment at installation" description="Optional — saved as a receipt voucher against this customer" cols={4}>
+            <div className="full">
+              <Segmented value={v.paymentType} onChange={(t) => f.set('paymentType', t)} options={[
+                { value: 'NONE', label: 'Nothing received yet' },
+                { value: 'FULL', label: 'Full payment' },
+                { value: 'PART', label: 'Part payment (advance)' },
+              ]} />
+            </div>
+            {v.paymentType !== 'NONE' && <>
+              <Field label={v.paymentType === 'FULL' ? 'Amount received (AED)' : 'Advance amount (AED)'} required
+                hint={v.paymentType === 'FULL' ? 'Same as the software amount' : partTooBig ? 'This is the full amount — choose "Full payment" instead' : `Balance ${fmtMoney(remaining)} stays outstanding`}>
+                <input className="input" type="number" step="0.01" min="0.01" max={v.paymentType === 'PART' && softwareAmount > 0 ? softwareAmount - 0.01 : undefined} name="paymentAmount"
+                  value={v.paymentType === 'FULL' ? (softwareAmount || '') : v.paymentAmount} onChange={f.onChange} readOnly={v.paymentType === 'FULL'} required placeholder="0.00" />
+              </Field>
+              <Field label="Received by" required>
+                <select className="select" name="paymentAccountId" value={v.paymentAccountId} onChange={f.onChange} required>
+                  <option value="">— choose —</option>
+                  {accounts.map((a) => <option key={a.ID} value={a.ID}>{a.NAME}</option>)}
+                </select>
+              </Field>
+              <Field label="Date" required><input className="input" type="date" name="paymentDate" value={v.paymentDate} onChange={f.onChange} required /></Field>
+              <Field label="Mode"><select className="select" name="paymentMode" value={v.paymentMode} onChange={f.onChange}>{MODES.map((m) => <option key={m} value={m}>{m.charAt(0) + m.slice(1).toLowerCase()}</option>)}</select></Field>
+            </>}
           </FormSection>
         )}
       </form>
