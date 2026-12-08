@@ -9,6 +9,8 @@ import { useAuth } from '../context/AuthContext.jsx';
 import { fmtDate } from '../utils/format.js';
 import { Badge, Button, Card, DataTable, Field, FormSection, Modal, PageHeader } from '../components/ui/index.jsx';
 
+const initials = (name = '') => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || '?';
+
 export default function SettingsPage() {
   const toast = useToast();
   const { user } = useAuth();
@@ -44,8 +46,22 @@ export default function SettingsPage() {
 
   return (
     <>
-      <PageHeader title="Settings" subtitle={isAdmin ? "Your password and the logins of this software" : "Your password"} />
-      <div className={isAdmin ? "grid grid-2" : "grid"} style={isAdmin ? undefined : { maxWidth: 560 }}>
+      <PageHeader title="Settings" subtitle={isAdmin ? "Your account, your password and the logins of this software" : "Your account and your password"} />
+      <div className="grid grid-2">
+        <Card title="My account">
+          <div className="flex items-center gap-12" style={{ marginBottom: 14 }}>
+            <div className="avatar" style={{ width: 48, height: 48, fontSize: 17 }}>{initials(user?.name)}</div>
+            <div><div className="fw-600" style={{ fontSize: 16 }}>{user?.name}</div><div className="small text-muted">@{user?.username}</div></div>
+            <div className="spacer" />
+            <Badge tone={isAdmin ? 'primary' : 'neutral'}>{isAdmin ? 'Administrator' : 'Partner login'}</Badge>
+          </div>
+          <dl className="kv">
+            <dt>Username</dt><dd className="mono">{user?.username} <span className="text-muted small">(not case sensitive)</span></dd>
+            <dt>Login since</dt><dd>{user?.createdAt ? fmtDate(user.createdAt) : '—'}</dd>
+            <dt>Can do</dt><dd>{isAdmin ? 'Everything, plus add / disable logins and reset passwords' : 'Customers, vouchers, EMI, leads, reports and hisab'}</dd>
+            {!isAdmin && <><dt>Forgot password?</dt><dd>Ask Morvin (administrator) to reset it from Settings → Users.</dd></>}
+          </dl>
+        </Card>
         <Card title="Change my password">
           <form onSubmit={changePassword} className="grid" style={{ gap: 14 }}>
             <Field label="Current password" required><input className="input" type="password" name="currentPassword" value={pw.values.currentPassword} onChange={pw.onChange} required /></Field>
