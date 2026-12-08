@@ -1,4 +1,6 @@
-// Partners & hisab: who holds how much cash, each partner's profit share, and the settlement.
+// Partners & hisab, the way the firm does it: collections belong to everyone, profit = income − expenses is split by
+// share %, each partner's OWN balance = opening + shares + capital − personal drawings, and Settle shows who must hand
+// cash to whom so that everyone ends up holding exactly their share.
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Pencil, Plus, FileText, ArrowLeftRight, Info } from 'lucide-react';
@@ -10,6 +12,28 @@ import { fmtAED, fmtMoney, today } from '../utils/format.js';
 import { Badge, Button, Card, DataTable, Field, FormSection, Modal, PageHeader, Spinner, StatCard } from '../components/ui/index.jsx';
 import VoucherForm from '../components/VoucherForm.jsx';
 
+/**
+ * Greedy "who gives whom" plan from the settle figures: partners with a positive settle hold more of the
+ * firm's cash than their share and hand it to those with a negative settle, biggest amounts first.
+ */
+function settlementPlan(partners) {
+  const give = partners.filter((a) => a.SETTLE > 0.004).map((a) => ({ ...a, left: a.SETTLE })).sort((x, y) => y.left - x.left);
+  const take = partners.filter((a) => a.SETTLE < -0.004).map((a) => ({ ...a, left: -a.SETTLE })).sort((x, y) => y.left - x.left);
+  const plan = [];
+  let i = 0, j = 0;
+  while (i < give.length && j < take.length) {
+    const amt = Math.round(Math.min(give[i].left, take[j].left) * 100) / 100;
+    plan.push({ from: give[i], to: take[j], amount: amt });
+    give[i].left -= amt; take[j].left -= amt;
+    if (give[i].left < 0.005) i++;
+    if (take[j].left < 0.005) j++;
+  }
+  return plan;
+}
+
+const sum = (rows, key) => rows.reduce((s, a) => s + Number(a[key] || 0), 0);
+const Settle = ({ v }) => <span className={v > 0.004 ? 'amount-neg' : v < -0.004 ? 'amount-pos' : 'text-muted'}>{v > 0.004 ? `gives ${fmtMoney(v)}` : v < -0.004 ? `gets ${fmtMoney(-v)}` : 'settled'}</span>;
+
 export default function PartnersPage() {
   const navigate = useNavigate();
   const [range, setRange] = useState({ from: '', to: '' });
@@ -20,10 +44,11 @@ export default function PartnersPage() {
   if (error) return <div className="card card-body text-danger">{error}</div>;
   const { totals, company, partners } = data;
   const periodLabel = range.from || range.to ? `${range.from || 'start'} → ${range.to || 'today'}` : 'all time';
+  const plan = settlementPlan(partners);
 
   return (
     <>
-      <PageHeader title="Partners & Hisab" subtitle="Cash each account holds, profit share of each partner, and who owes whom"
+      <PageHeader title="Partners & Hisab" subtitle="Profit of the period, each partner's share, who holds whose money, and each partner's own balance"
         actions={<>
           <Button variant="secondary" icon={ArrowLeftRight} onClick={() => setVoucher({ vchType: 'TRANSFER' })}>Transfer</Button>
           <Button variant="secondary" icon={Plus} onClick={() => setVoucher({ vchType: 'DRAWING' })}>Drawing</Button>
@@ -32,7 +57,7 @@ export default function PartnersPage() {
         </>} />
 
       <div className="toolbar">
-        <span className="text-muted small">Profit period:</span>
+        <span className="text-muted small">Hisab period:</span>
         <input className="input" type="date" value={range.from} onChange={(e) => setRange((r) => ({ ...r, from: e.target.value }))} />
         <input className="input" type="date" value={range.to} onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))} />
         {(range.from || range.to) && <Button size="sm" variant="ghost" onClick={() => setRange({ from: '', to: '' })}>All time</Button>}
@@ -41,39 +66,52 @@ export default function PartnersPage() {
       </div>
 
       <div className="grid grid-4">
-        <StatCard label={`Income (${periodLabel})`} value={fmtAED(totals.income)} tone="success" />
-        <StatCard label={`Expenses (${periodLabel})`} value={fmtAED(totals.expenses)} tone="danger" />
-        <StatCard label="Net profit to share" value={fmtAED(totals.profit)} tone={totals.profit >= 0 ? 'primary' : 'danger'} hint="income − expenses" />
-        <StatCard label="Cash in hand (all accounts)" value={fmtAED(totals.totalCash)} tone="info" hint="company + partners, all time" />
+        <StatCard label={`Income (${periodLabel})`} value={fmtAED(totals.income)} tone="success" hint="all customer receipts, whoever collected" />
+        <StatCard label={`Company expenses (${periodLabel})`} value={fmtAED(totals.expenses)} tone="danger" hint="payment vouchers" />
+        <StatCard label="Profit to share" value={fmtAED(totals.profit)} tone={totals.profit >= 0 ? 'primary' : 'danger'} hint={`income − expenses, split ${partners.map((a) => `${a.SHARE_PCT}%`).join(' / ')}`} />
+        <StatCard label="Partners' own money" value={fmtAED(totals.ownTotal)} tone="info" hint="opening + all profit shares + capital − drawings" />
       </div>
 
-      <Card className="mt-16" title="Partner hisab" tight actions={<span className="small text-muted flex items-center gap-8"><Info size={14} /> Settle = cash held − (profit share + capital − drawings). Positive: holds more than their share. Negative: the firm owes them.</span>}>
+      <Card className="mt-16" title={`Hisab (${periodLabel})`} tight actions={<span className="small text-muted flex items-center gap-8"><Info size={14} /> Collections belong to all partners. Settle = collected − expenses paid + transfers in − out − profit share.</span>}>
         <DataTable rows={partners} emptyText="Add partners to see the hisab." columns={[
           { key: 'NAME', header: 'Partner', render: (a) => <><div className="fw-600">{a.NAME}</div><div className="small text-muted">{a.SHARE_PCT}% share{a.MOBILE ? ` · ${a.MOBILE}` : ''}</div></> },
-          { key: 'OPENING_BAL', header: 'Opening', num: true, render: (a) => fmtMoney(a.OPENING_BAL) },
           { key: 'COLLECTED', header: 'Collected', num: true, render: (a) => <span className="text-success">{fmtMoney(a.COLLECTED)}</span> },
-          { key: 'PAID', header: 'Paid out', num: true, render: (a) => <span className="text-danger">{fmtMoney(a.PAID)}</span> },
+          { key: 'PAID', header: 'Expenses paid', num: true, render: (a) => <span className="text-danger">{fmtMoney(a.PAID)}</span> },
           { key: 'TRANSFER', header: 'Transfers in / out', num: true, render: (a) => <span className="nowrap">{fmtMoney(a.TRANSFER_IN)} / {fmtMoney(a.TRANSFER_OUT)}</span> },
-          { key: 'CAPITAL', header: 'Capital in', num: true, render: (a) => fmtMoney(a.CAPITAL) },
-          { key: 'DRAWINGS', header: 'Drawings', num: true, render: (a) => fmtMoney(a.DRAWINGS) },
-          { key: 'BALANCE', header: 'Holds now', num: true, render: (a) => <span className="fw-600">{fmtMoney(a.BALANCE)}</span> },
-          { key: 'PROFIT_SHARE', header: 'Profit share', num: true, render: (a) => fmtMoney(a.PROFIT_SHARE) },
-          { key: 'SETTLE', header: 'Settle', num: true, render: (a) => <span className={a.SETTLE > 0.004 ? 'amount-neg' : a.SETTLE < -0.004 ? 'amount-pos' : ''}>{a.SETTLE > 0 ? '+' : ''}{fmtMoney(a.SETTLE)}</span> },
+          { key: 'PROFIT_SHARE', header: 'Profit share', num: true, render: (a) => <span className="fw-600">{fmtMoney(a.PROFIT_SHARE)}</span> },
+          { key: 'SETTLE', header: 'Settle', num: true, render: (a) => <Settle v={a.SETTLE} /> },
+          { key: 'DRAWINGS', header: 'Capital in / Drawings', num: true, render: (a) => <span className="nowrap">{fmtMoney(a.CAPITAL)} / {fmtMoney(a.DRAWINGS)}</span> },
+          { key: 'OPENING_BAL', header: 'Opening', num: true, render: (a) => <span className="text-muted">{fmtMoney(a.OPENING_BAL)}</span> },
+          { key: 'OWN_BALANCE', header: 'Own balance', num: true, render: (a) => <span className="fw-600">{fmtMoney(a.OWN_BALANCE)}</span> },
           { key: 'x', header: '', render: (a) => <div className="row-actions"><Button size="sm" variant="ghost" icon={FileText} title="Statement" onClick={() => navigate(`/partners/${a.ID}/statement`)} /><Button size="sm" variant="ghost" icon={Pencil} onClick={() => setEdit(a)} /></div> },
-        ]} footer={<tr><td>Total</td><td className="num">{fmtMoney(partners.reduce((s, a) => s + Number(a.OPENING_BAL), 0))}</td><td className="num">{fmtMoney(partners.reduce((s, a) => s + Number(a.COLLECTED), 0))}</td><td className="num">{fmtMoney(partners.reduce((s, a) => s + Number(a.PAID), 0))}</td><td /><td className="num">{fmtMoney(partners.reduce((s, a) => s + Number(a.CAPITAL), 0))}</td><td className="num">{fmtMoney(partners.reduce((s, a) => s + Number(a.DRAWINGS), 0))}</td><td className="num">{fmtMoney(partners.reduce((s, a) => s + Number(a.BALANCE), 0))}</td><td className="num">{fmtMoney(partners.reduce((s, a) => s + a.PROFIT_SHARE, 0))}</td><td className="num">{fmtMoney(partners.reduce((s, a) => s + a.SETTLE, 0))}</td><td /></tr>} />
+        ]} footer={<tr><td>Total</td><td className="num">{fmtMoney(sum(partners, 'COLLECTED'))}</td><td className="num">{fmtMoney(sum(partners, 'PAID'))}</td><td className="num">{fmtMoney(sum(partners, 'TRANSFER_IN'))} / {fmtMoney(sum(partners, 'TRANSFER_OUT'))}</td><td className="num">{fmtMoney(sum(partners, 'PROFIT_SHARE'))}</td><td className="num">{Math.abs(sum(partners, 'SETTLE')) < 0.005 ? 'balanced' : <span className="text-muted">{fmtMoney(sum(partners, 'SETTLE'))} with company</span>}</td><td className="num">{fmtMoney(sum(partners, 'CAPITAL'))} / {fmtMoney(sum(partners, 'DRAWINGS'))}</td><td className="num">{fmtMoney(sum(partners, 'OPENING_BAL'))}</td><td className="num">{fmtMoney(sum(partners, 'OWN_BALANCE'))}</td><td /></tr>} />
       </Card>
 
-      <Card className="mt-16" title="Company account" tight>
-        <DataTable rows={company} emptyText="No company account." columns={[
-          { key: 'NAME', header: 'Account', render: (a) => <div className="fw-600">{a.NAME}</div> },
-          { key: 'OPENING_BAL', header: 'Opening', num: true, render: (a) => fmtMoney(a.OPENING_BAL) },
-          { key: 'COLLECTED', header: 'Collected', num: true, render: (a) => <span className="text-success">{fmtMoney(a.COLLECTED)}</span> },
-          { key: 'PAID', header: 'Paid out', num: true, render: (a) => <span className="text-danger">{fmtMoney(a.PAID)}</span> },
-          { key: 'TRANSFER', header: 'Transfers in / out', num: true, render: (a) => <span className="nowrap">{fmtMoney(a.TRANSFER_IN)} / {fmtMoney(a.TRANSFER_OUT)}</span> },
-          { key: 'BALANCE', header: 'Balance now', num: true, render: (a) => <span className="fw-600">{fmtMoney(a.BALANCE)}</span> },
-          { key: 'x', header: '', render: (a) => <div className="row-actions"><Button size="sm" variant="ghost" icon={FileText} title="Statement" onClick={() => navigate(`/partners/${a.ID}/statement`)} /><Button size="sm" variant="ghost" icon={Pencil} onClick={() => setEdit(a)} /></div> },
-        ]} />
-      </Card>
+      <div className="grid grid-2 mt-16">
+        <Card title="Who gives whom" actions={<span className="small text-muted">to square this period's hisab</span>} tight>
+          {plan.length === 0 ? <div className="card-body text-muted">Nothing to settle — everyone holds exactly their share.</div> : (
+            <ul className="list">
+              {plan.map((p, i) => (
+                <li key={i} className="list-item" style={{ justifyContent: 'space-between' }}>
+                  <div><span className="fw-600">{p.from.NAME}</span> <span className="text-muted">gives</span> <span className="fw-600">{p.to.NAME}</span></div>
+                  <div className="flex items-center gap-8"><span className="fw-600">{fmtMoney(p.amount)}</span>
+                    <Button size="sm" variant="secondary" icon={ArrowLeftRight} onClick={() => setVoucher({ vchType: 'TRANSFER', accountId: p.from.ID, toAccountId: p.to.ID, amount: p.amount, narration: `Hisab settlement (${periodLabel})` })}>Record</Button></div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+
+        <Card title="Company account" tight>
+          <DataTable rows={company} emptyText="No company account." columns={[
+            { key: 'NAME', header: 'Account', render: (a) => <div className="fw-600">{a.NAME}</div> },
+            { key: 'COLLECTED', header: 'In', num: true, render: (a) => <span className="text-success">{fmtMoney(Number(a.COLLECTED) + Number(a.TRANSFER_IN) + Number(a.CAPITAL))}</span> },
+            { key: 'PAID', header: 'Out', num: true, render: (a) => <span className="text-danger">{fmtMoney(Number(a.PAID) + Number(a.TRANSFER_OUT) + Number(a.DRAWINGS))}</span> },
+            { key: 'BALANCE', header: 'Cash now', num: true, render: (a) => <span className="fw-600">{fmtMoney(a.BALANCE)}</span> },
+            { key: 'x', header: '', render: (a) => <div className="row-actions"><Button size="sm" variant="ghost" icon={FileText} title="Statement" onClick={() => navigate(`/partners/${a.ID}/statement`)} /><Button size="sm" variant="ghost" icon={Pencil} onClick={() => setEdit(a)} /></div> },
+          ]} />
+        </Card>
+      </div>
 
       <AccountModal open={!!edit} account={edit} onClose={() => setEdit(null)} onSaved={reload} />
       <VoucherForm open={!!voucher} onClose={() => setVoucher(null)} defaults={voucher || {}} onSaved={reload} />
@@ -103,7 +141,7 @@ function AccountModal({ open, account, onClose, onSaved }) {
           {v.kind === 'PARTNER' && <Field label="Profit share %" required><input className="input" type="number" step="0.01" min="0" max="100" name="sharePct" value={v.sharePct} onChange={f.onChange} required /></Field>}
           {isEdit && <Field label="Status"><label className="check" style={{ height: 36 }}><input type="checkbox" name="active" checked={!!v.active} onChange={f.onChange} /> Active</label></Field>}
         </FormSection>
-        <FormSection title="Opening balance" description="Cash already held when you started using the software" cols={2}>
+        <FormSection title="Opening balance" description={v.kind === 'PARTNER' ? "The partner's own money after the last hisab (not the firm's cash they were holding)" : "Cash in this account when you started using the software"} cols={2}>
           <Field label="Opening balance (AED)"><input className="input" type="number" step="0.01" name="openingBal" value={v.openingBal} onChange={f.onChange} /></Field>
           <Field label="As on"><input className="input" type="date" name="openingDate" value={v.openingDate} onChange={f.onChange} /></Field>
         </FormSection>

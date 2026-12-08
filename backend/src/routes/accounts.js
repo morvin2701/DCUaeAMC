@@ -77,43 +77,68 @@ r.get('/accounts/:id/statement', wrap(async (req, res) => {
   res.json({ success: true, account, opening, closing: running, rows });
 }));
 
+/** Sum of one voucher type on an account, optionally limited to a date window (all params may be NULL). */
+const sumSql = (type, col = 'v.ACCOUNT_ID', from = '@from', to = '@to') =>
+  `COALESCE((SELECT SUM(v.AMOUNT) FROM VOUCHER v WHERE ${col} = a.ID AND v.VCH_TYPE = '${type}' AND (${from} IS NULL OR v.VCH_DATE >= ${from}) AND (${to} IS NULL OR v.VCH_DATE <= ${to})), 0)`;
+
+/** Split a profit between partners by SHARE_PCT; the rounding difference goes to the biggest share so the parts add up exactly. */
+function splitProfit(profit, partners) {
+  const shares = partners.map((a) => round2(profit * Number(a.SHARE_PCT) / 100));
+  const diff = round2(profit - shares.reduce((s, x) => s + x, 0));
+  if (diff !== 0 && partners.length) {
+    let big = 0;
+    partners.forEach((a, i) => { if (Number(a.SHARE_PCT) > Number(partners[big].SHARE_PCT)) big = i; });
+    shares[big] = round2(shares[big] + diff);
+  }
+  return shares;
+}
+
 /**
  * GET /api/hisab?from=&to=
- * The partners' settlement, like the "hisab manual" sheet:
- *   profit      = income − expenses in the period
- *   profitShare = profit × SHARE_PCT
- *   claim       = profitShare + capital put in − drawings taken   (what the firm owes the partner)
- *   holds       = cash the partner's account holds right now (all time)
- *   settle      = holds − claim  (+ partner holds more than their share, − the firm owes them)
+ * The partners' settlement, the way the firm actually does it every month:
+ *   - Customer collections are the FIRM's money, whoever's hand they landed in.
+ *   - Profit for the period = income − company expenses; each partner gets profit × SHARE_PCT.
+ *   - A partner's BALANCE is their OWN money: opening + profit shares + capital put in − personal drawings.
+ *     (Opening balance = what was theirs after the last hisab, so it is never "settled" again.)
+ *   - SETTLE says who is holding whose share:
+ *         settle = collected − company expenses paid + transfers in − transfers out − profit share
+ *     + the partner holds more of the firm's cash than their share: they must give it to the others.
+ *     − the partner is owed money (they paid expenses from their pocket, or someone else collected their share).
+ *     Settles of all partners add up to 0 when every rupee passed through a partner (the company account can hold the rest).
+ *
+ * The date window (from/to) picks the period being settled; flows outside it are ignored. BALANCE is a running
+ * figure, so it always counts everything up to `to` (or today), whatever `from` is.
  */
 r.get('/hisab', wrap(async (req, res) => {
   const from = dateField(req.query, 'from');
   const to = dateField(req.query, 'to');
-  const totals = await profitSummary(from, to);
+  const period = await profitSummary(from, to);      // this period: for the cards and the settlement
+  const cumulative = await profitSummary(null, to);  // since the beginning: for the running balance
   const accounts = await query(`SELECT a.*, ${ACCOUNT_BALANCE_SQL},
-      COALESCE((SELECT SUM(v.AMOUNT) FROM VOUCHER v WHERE v.ACCOUNT_ID = a.ID AND v.VCH_TYPE = 'RECEIPT'  AND (@from IS NULL OR v.VCH_DATE >= @from) AND (@to IS NULL OR v.VCH_DATE <= @to)), 0) AS COLLECTED,
-      COALESCE((SELECT SUM(v.AMOUNT) FROM VOUCHER v WHERE v.ACCOUNT_ID = a.ID AND v.VCH_TYPE = 'PAYMENT'  AND (@from IS NULL OR v.VCH_DATE >= @from) AND (@to IS NULL OR v.VCH_DATE <= @to)), 0) AS PAID,
-      COALESCE((SELECT SUM(v.AMOUNT) FROM VOUCHER v WHERE v.ACCOUNT_ID = a.ID AND v.VCH_TYPE = 'CAPITAL'  AND (@from IS NULL OR v.VCH_DATE >= @from) AND (@to IS NULL OR v.VCH_DATE <= @to)), 0) AS CAPITAL,
-      COALESCE((SELECT SUM(v.AMOUNT) FROM VOUCHER v WHERE v.ACCOUNT_ID = a.ID AND v.VCH_TYPE = 'DRAWING'  AND (@from IS NULL OR v.VCH_DATE >= @from) AND (@to IS NULL OR v.VCH_DATE <= @to)), 0) AS DRAWINGS,
-      COALESCE((SELECT SUM(v.AMOUNT) FROM VOUCHER v WHERE v.TO_ACCOUNT_ID = a.ID AND v.VCH_TYPE = 'TRANSFER' AND (@from IS NULL OR v.VCH_DATE >= @from) AND (@to IS NULL OR v.VCH_DATE <= @to)), 0) AS TRANSFER_IN,
-      COALESCE((SELECT SUM(v.AMOUNT) FROM VOUCHER v WHERE v.ACCOUNT_ID = a.ID AND v.VCH_TYPE = 'TRANSFER' AND (@from IS NULL OR v.VCH_DATE >= @from) AND (@to IS NULL OR v.VCH_DATE <= @to)), 0) AS TRANSFER_OUT
+      ${sumSql('RECEIPT')}  AS COLLECTED,
+      ${sumSql('PAYMENT')}  AS PAID,
+      ${sumSql('CAPITAL')}  AS CAPITAL,
+      ${sumSql('DRAWING')}  AS DRAWINGS,
+      ${sumSql('TRANSFER', 'v.TO_ACCOUNT_ID')} AS TRANSFER_IN,
+      ${sumSql('TRANSFER')} AS TRANSFER_OUT,
+      ${sumSql('CAPITAL', 'v.ACCOUNT_ID', 'NULL')} AS CAPITAL_ALL,
+      ${sumSql('DRAWING', 'v.ACCOUNT_ID', 'NULL')} AS DRAWINGS_ALL
     FROM ACCOUNT a WHERE a.ACTIVE = 1 ORDER BY CASE a.KIND WHEN 'COMPANY' THEN 0 ELSE 1 END, a.NAME`, { from: date(from), to: date(to) });
 
-  const partners = accounts.filter((a) => a.KIND === 'PARTNER').map((a) => ({ ...a, PROFIT_SHARE: round2(totals.profit * Number(a.SHARE_PCT) / 100) }));
-  // 33.34 / 33.33 / 33.33 of 3300 rounds to 1100.22 + 1099.89 + 1099.89 = 3300.00, but other profits can be a cent off:
-  // give that rounding difference to the partner with the biggest share so the shares always add up to the profit.
-  if (partners.length) {
-    const diff = round2(totals.profit - partners.reduce((s, a) => s + a.PROFIT_SHARE, 0));
-    if (diff !== 0) { const big = partners.reduce((m, a) => (Number(a.SHARE_PCT) > Number(m.SHARE_PCT) ? a : m)); big.PROFIT_SHARE = round2(big.PROFIT_SHARE + diff); }
-  }
-  for (const a of partners) {
-    a.CLAIM = round2(a.PROFIT_SHARE + Number(a.CAPITAL) - Number(a.DRAWINGS)); // what the firm owes the partner
-    a.SETTLE = round2(Number(a.BALANCE) - a.CLAIM);                               // + holds more than owed, − the firm owes them
-  }
+  const partners = accounts.filter((a) => a.KIND === 'PARTNER');
+  const periodShares = splitProfit(period.profit, partners);
+  const allShares = splitProfit(cumulative.profit, partners);
+  partners.forEach((a, i) => {
+    a.PROFIT_SHARE = periodShares[i];                                  // this period's share
+    a.PROFIT_SHARE_ALL = allShares[i];                                 // every share since the opening date
+    a.SETTLE = round2(Number(a.COLLECTED) - Number(a.PAID) + Number(a.TRANSFER_IN) - Number(a.TRANSFER_OUT) - a.PROFIT_SHARE);
+    a.OWN_BALANCE = round2(Number(a.OPENING_BAL) + a.PROFIT_SHARE_ALL + Number(a.CAPITAL_ALL) - Number(a.DRAWINGS_ALL));
+  });
   const company = accounts.filter((a) => a.KIND === 'COMPANY');
-  const totalCash = round2(accounts.reduce((s, a) => s + Number(a.BALANCE), 0));
+  const totalCash = round2(company.reduce((s, a) => s + Number(a.BALANCE), 0));
   const sharePct = round2(partners.reduce((s, a) => s + Number(a.SHARE_PCT), 0));
-  res.json({ success: true, from, to, totals: { ...totals, totalCash, sharePct }, company, partners });
+  const ownTotal = round2(partners.reduce((s, a) => s + a.OWN_BALANCE, 0));
+  res.json({ success: true, from, to, totals: { ...period, totalCash, sharePct, ownTotal, allTimeProfit: cumulative.profit }, company, partners });
 }));
 
 export default r;
