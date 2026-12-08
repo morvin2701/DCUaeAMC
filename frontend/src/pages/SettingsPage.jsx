@@ -1,19 +1,33 @@
 // Settings: change your password, manage logins for the partners.
 import { useState } from 'react';
-import { KeyRound, UserPlus } from 'lucide-react';
-import { authApi } from '../api/index.js';
+import { KeyRound, UserPlus, LogOut } from 'lucide-react';
+import { authApi, reportsApi } from '../api/index.js';
 import { useFetch } from '../hooks/useFetch.js';
 import { useForm } from '../hooks/useForm.js';
 import { useToast } from '../context/ToastContext.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
-import { fmtDate } from '../utils/format.js';
+import { fmtAED, fmtDate } from '../utils/format.js';
+import { Link } from 'react-router-dom';
 import { Badge, Button, Card, DataTable, Field, FormSection, Modal, PageHeader } from '../components/ui/index.jsx';
+
+/** Small clickable number tile used in "Today at a glance" */
+function MiniStat({ label, value, to, tone = '' }) {
+  const color = tone === 'danger' ? 'var(--danger)' : tone === 'warning' ? 'var(--warning)' : tone === 'success' ? 'var(--success)' : 'var(--text)';
+  return (
+    <Link to={to} className="card" style={{ padding: '10px 12px', textDecoration: 'none', color: 'inherit', background: 'var(--bg)', boxShadow: 'none' }}>
+      <div className="small text-muted">{label}</div>
+      <div className="fw-600" style={{ fontSize: 16, color, marginTop: 2 }}>{value}</div>
+    </Link>
+  );
+}
 
 const initials = (name = '') => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || '?';
 
 export default function SettingsPage() {
   const toast = useToast();
-  const { user } = useAuth();
+  const { user, logout } = useAuth();
+  const dash = useFetch(() => reportsApi.dashboard(), []);
+  const k = dash.data?.kpi;
   const isAdmin = user?.role === 'ADMIN';
   const users = useFetch(() => (isAdmin ? authApi.users() : Promise.resolve({ rows: [] })), [isAdmin]);
   const pw = useForm({ currentPassword: '', newPassword: '', confirm: '' });
@@ -48,7 +62,7 @@ export default function SettingsPage() {
     <>
       <PageHeader title="Settings" subtitle={isAdmin ? "Your account, your password and the logins of this software" : "Your account and your password"} />
       <div className="grid grid-2">
-        <Card title="My account">
+        <Card title="My account" actions={<Button size="sm" variant="ghost" icon={LogOut} onClick={logout}>Sign out</Button>}>
           <div className="flex items-center gap-12" style={{ marginBottom: 14 }}>
             <div className="avatar" style={{ width: 48, height: 48, fontSize: 17 }}>{initials(user?.name)}</div>
             <div><div className="fw-600" style={{ fontSize: 16 }}>{user?.name}</div><div className="small text-muted">@{user?.username}</div></div>
@@ -58,9 +72,16 @@ export default function SettingsPage() {
           <dl className="kv">
             <dt>Username</dt><dd className="mono">{user?.username} <span className="text-muted small">(not case sensitive)</span></dd>
             <dt>Login since</dt><dd>{user?.createdAt ? fmtDate(user.createdAt) : '—'}</dd>
-            <dt>Can do</dt><dd>{isAdmin ? 'Everything, plus add / disable logins and reset passwords' : 'Customers, vouchers, EMI, leads, reports and hisab'}</dd>
-            {!isAdmin && <><dt>Forgot password?</dt><dd>Ask Morvin (administrator) to reset it from Settings → Users.</dd></>}
           </dl>
+          <div className="small text-muted" style={{ margin: '16px 0 8px', textTransform: 'uppercase', letterSpacing: '.04em', fontWeight: 600 }}>Today at a glance</div>
+          <div className="grid grid-3" style={{ gap: 10 }}>
+            <MiniStat label="Active customers" value={k ? k.activeCustomers : '…'} to="/customers" />
+            <MiniStat label="AMC expiring soon" value={k ? k.expiring : '…'} to="/reminders" tone={k?.expiring ? 'warning' : ''} />
+            <MiniStat label="Outstanding" value={k ? fmtAED(k.outstanding) : '…'} to="/outstanding" tone={k?.outstanding ? 'danger' : ''} />
+            <MiniStat label="EMI overdue" value={k ? k.emiOverdue : '…'} to="/reminders" tone={k?.emiOverdue ? 'danger' : ''} />
+            <MiniStat label="Lead follow-ups due" value={k ? k.leadsDue : '…'} to="/leads" tone={k?.leadsDue ? 'warning' : ''} />
+            <MiniStat label="Profit this month" value={k ? fmtAED(k.profitMonth) : '…'} to="/reports" tone={k && k.profitMonth < 0 ? 'danger' : 'success'} />
+          </div>
         </Card>
         <Card title="Change my password">
           <form onSubmit={changePassword} className="grid" style={{ gap: 14 }}>
