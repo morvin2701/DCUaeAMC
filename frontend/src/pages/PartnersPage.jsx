@@ -8,7 +8,7 @@ import { accountsApi } from '../api/index.js';
 import { useFetch } from '../hooks/useFetch.js';
 import { useForm } from '../hooks/useForm.js';
 import { useToast } from '../context/ToastContext.jsx';
-import { fmtAED, fmtMoney, today } from '../utils/format.js';
+import { fmtAED, fmtDate, fmtMoney, today } from '../utils/format.js';
 import { Badge, Button, Card, DataTable, Field, FormSection, Modal, PageHeader, Spinner, StatCard } from '../components/ui/index.jsx';
 import VoucherForm from '../components/VoucherForm.jsx';
 
@@ -42,8 +42,9 @@ export default function PartnersPage() {
   const [voucher, setVoucher] = useState(null); // defaults for the voucher form
   if (loading && !data) return <Spinner />;
   if (error) return <div className="card card-body text-danger">{error}</div>;
-  const { totals, company, partners } = data;
-  const periodLabel = range.from || range.to ? `${range.from || 'start'} → ${range.to || 'today'}` : 'all time';
+  const { totals, company, partners, settledUpTo } = data;
+  // data.from is the period the server actually used (never earlier than the day after "settled up to")
+  const periodLabel = `${data.from ? fmtDate(data.from) : 'start'} → ${data.to ? fmtDate(data.to) : 'today'}`;
   const plan = settlementPlan(partners);
 
   return (
@@ -60,7 +61,8 @@ export default function PartnersPage() {
         <span className="text-muted small">Hisab period:</span>
         <input className="input" type="date" value={range.from} onChange={(e) => setRange((r) => ({ ...r, from: e.target.value }))} />
         <input className="input" type="date" value={range.to} onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))} />
-        {(range.from || range.to) && <Button size="sm" variant="ghost" onClick={() => setRange({ from: '', to: '' })}>All time</Button>}
+        {(range.from || range.to) && <Button size="sm" variant="ghost" onClick={() => setRange({ from: '', to: '' })}>Reset</Button>}
+        {settledUpTo && <Badge tone="info" title="Opening balances already include every hisab up to this date; earlier vouchers are not counted again">Settled up to {fmtDate(settledUpTo)}</Badge>}
         <div className="spacer" />
         {Math.abs(totals.sharePct - 100) > 0.01 && <Badge tone="warning">Shares add up to {totals.sharePct}% — should be 100%</Badge>}
       </div>
@@ -69,7 +71,7 @@ export default function PartnersPage() {
         <StatCard label={`Income (${periodLabel})`} value={fmtAED(totals.income)} tone="success" hint="all customer receipts, whoever collected" />
         <StatCard label={`Company expenses (${periodLabel})`} value={fmtAED(totals.expenses)} tone="danger" hint="payment vouchers" />
         <StatCard label="Profit to share" value={fmtAED(totals.profit)} tone={totals.profit >= 0 ? 'primary' : 'danger'} hint={`income − expenses, split ${partners.map((a) => `${a.SHARE_PCT}%`).join(' / ')}`} />
-        <StatCard label="Partners' own money" value={fmtAED(totals.ownTotal)} tone="info" hint="opening + all profit shares + capital − drawings" />
+        <StatCard label="Partners' own money" value={fmtAED(totals.ownTotal)} tone="info" hint="opening + profit shares since settled date + capital − drawings" />
       </div>
 
       <Card className="mt-16" title={`Hisab (${periodLabel})`} tight actions={<span className="small text-muted flex items-center gap-8"><Info size={14} /> Collections belong to all partners. Settle = collected − expenses paid + transfers in − out − profit share.</span>}>
@@ -143,7 +145,7 @@ function AccountModal({ open, account, onClose, onSaved }) {
         </FormSection>
         <FormSection title="Opening balance" description={v.kind === 'PARTNER' ? "The partner's own money after the last hisab (not the firm's cash they were holding)" : "Cash in this account when you started using the software"} cols={2}>
           <Field label="Opening balance (AED)"><input className="input" type="number" step="0.01" name="openingBal" value={v.openingBal} onChange={f.onChange} /></Field>
-          <Field label="As on"><input className="input" type="date" name="openingDate" value={v.openingDate} onChange={f.onChange} /></Field>
+          <Field label={v.kind === 'PARTNER' ? 'Hisab settled up to' : 'As on'} hint={v.kind === 'PARTNER' ? 'Vouchers on or before this date are already in the opening balance' : undefined}><input className="input" type="date" name="openingDate" value={v.openingDate} onChange={f.onChange} /></Field>
         </FormSection>
         <FormSection title="Contact" cols={2}>
           <Field label="Mobile"><input className="input" name="mobile" value={v.mobile} onChange={f.onChange} /></Field>

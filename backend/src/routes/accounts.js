@@ -4,6 +4,7 @@ import { query, one, exec, money, date } from '../config/db.js';
 import { wrap, badRequest, notFound } from '../utils/httpError.js';
 import { text, amount, dateField, oneOf, idParam } from '../utils/validate.js';
 import { ACCOUNT_BALANCE_SQL, profitSummary, round2 } from '../services/ledger.js';
+import { addDays } from '../utils/dates.js';
 
 const r = Router();
 
@@ -106,14 +107,20 @@ function splitProfit(profit, partners) {
  *     − the partner is owed money (they paid expenses from their pocket, or someone else collected their share).
  *     Settles of all partners add up to 0 when every rupee passed through a partner (the company account can hold the rest).
  *
- * The date window (from/to) picks the period being settled; flows outside it are ignored. BALANCE is a running
- * figure, so it always counts everything up to `to` (or today), whatever `from` is.
+ * "Settled up to": the partners' opening balances already contain every hisab done by hand up to their opening
+ * date, so vouchers on or before that date are NOT counted again. The cutoff is the latest partner opening date.
+ * The date window (from/to) picks the period being settled (from is clamped to the day after the cutoff).
+ * OWN_BALANCE is a running figure: opening + every share since the cutoff up to `to` (or today), whatever `from` is.
  */
 r.get('/hisab', wrap(async (req, res) => {
-  const from = dateField(req.query, 'from');
+  const cut = await one("SELECT MAX(OPENING_DATE) AS D FROM ACCOUNT WHERE KIND = 'PARTNER' AND ACTIVE = 1");
+  const settledUpTo = cut?.D || null;                       // 'YYYY-MM-DD' or null when no partner has a date
+  const start = settledUpTo ? addDays(settledUpTo, 1) : null;
+  const askedFrom = dateField(req.query, 'from');
+  const from = askedFrom && (!start || askedFrom > start) ? askedFrom : start;
   const to = dateField(req.query, 'to');
-  const period = await profitSummary(from, to);      // this period: for the cards and the settlement
-  const cumulative = await profitSummary(null, to);  // since the beginning: for the running balance
+  const period = await profitSummary(from, to);       // this period: for the cards and the settlement
+  const cumulative = await profitSummary(start, to);  // everything since the cutoff: for the running balance
   const accounts = await query(`SELECT a.*, ${ACCOUNT_BALANCE_SQL},
       ${sumSql('RECEIPT')}  AS COLLECTED,
       ${sumSql('PAYMENT')}  AS PAID,
@@ -121,9 +128,9 @@ r.get('/hisab', wrap(async (req, res) => {
       ${sumSql('DRAWING')}  AS DRAWINGS,
       ${sumSql('TRANSFER', 'v.TO_ACCOUNT_ID')} AS TRANSFER_IN,
       ${sumSql('TRANSFER')} AS TRANSFER_OUT,
-      ${sumSql('CAPITAL', 'v.ACCOUNT_ID', 'NULL')} AS CAPITAL_ALL,
-      ${sumSql('DRAWING', 'v.ACCOUNT_ID', 'NULL')} AS DRAWINGS_ALL
-    FROM ACCOUNT a WHERE a.ACTIVE = 1 ORDER BY CASE a.KIND WHEN 'COMPANY' THEN 0 ELSE 1 END, a.NAME`, { from: date(from), to: date(to) });
+      ${sumSql('CAPITAL', 'v.ACCOUNT_ID', '@start')} AS CAPITAL_ALL,
+      ${sumSql('DRAWING', 'v.ACCOUNT_ID', '@start')} AS DRAWINGS_ALL
+    FROM ACCOUNT a WHERE a.ACTIVE = 1 ORDER BY CASE a.KIND WHEN 'COMPANY' THEN 0 ELSE 1 END, a.NAME`, { from: date(from), to: date(to), start: date(start) });
 
   const partners = accounts.filter((a) => a.KIND === 'PARTNER');
   const periodShares = splitProfit(period.profit, partners);
@@ -138,7 +145,7 @@ r.get('/hisab', wrap(async (req, res) => {
   const totalCash = round2(company.reduce((s, a) => s + Number(a.BALANCE), 0));
   const sharePct = round2(partners.reduce((s, a) => s + Number(a.SHARE_PCT), 0));
   const ownTotal = round2(partners.reduce((s, a) => s + a.OWN_BALANCE, 0));
-  res.json({ success: true, from, to, totals: { ...period, totalCash, sharePct, ownTotal, allTimeProfit: cumulative.profit }, company, partners });
+  res.json({ success: true, from, to, settledUpTo, totals: { ...period, totalCash, sharePct, ownTotal, allTimeProfit: cumulative.profit }, company, partners });
 }));
 
 export default r;
