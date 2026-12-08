@@ -9,7 +9,7 @@ import { accountsApi, customersApi, vouchersApi } from '../api/index.js';
 import { useForm } from '../hooks/useForm.js';
 import { useToast } from '../context/ToastContext.jsx';
 import { today, fmtDate, fmtMoney } from '../utils/format.js';
-import { Button, Field, Modal, Segmented } from './ui/index.jsx';
+import { Button, Field, FormSection, Modal, Segmented } from './ui/index.jsx';
 
 const TYPES = [
   { value: 'RECEIPT', label: 'Receipt (Income)' },
@@ -18,6 +18,13 @@ const TYPES = [
   { value: 'CAPITAL', label: 'Capital In' },
   { value: 'DRAWING', label: 'Drawing' },
 ];
+const HELP = {
+  RECEIPT: 'Money coming in — from a customer (software / AMC / EMI) or other income.',
+  PAYMENT: 'Money going out — an expense of the company.',
+  TRANSFER: 'Cash moving between two accounts, e.g. a partner hands collections to the company.',
+  CAPITAL: 'A partner puts personal money into the business.',
+  DRAWING: 'A partner takes money out for personal use (counts against their profit share).',
+};
 const MODES = ['CASH', 'BANK', 'CHEQUE', 'ONLINE', 'OTHER'];
 
 const empty = (defaults = {}) => ({
@@ -64,6 +71,7 @@ export default function VoucherForm({ open, onClose, onSaved, voucher, defaults 
   const partnerAccounts = useMemo(() => accounts.filter((a) => a.KIND === 'PARTNER'), [accounts]);
   const accountOptions = ['CAPITAL', 'DRAWING'].includes(v.vchType) ? partnerAccounts : accounts;
   const accountLabel = { RECEIPT: 'Received by', PAYMENT: 'Paid from', TRANSFER: 'From account', CAPITAL: 'Partner', DRAWING: 'Partner' }[v.vchType];
+  const selectedCustomer = customers.find((c) => c.ID === Number(v.customerId));
 
   /** picking an instalment pre-fills the remaining amount */
   function pickInstallment(id) {
@@ -85,63 +93,75 @@ export default function VoucherForm({ open, onClose, onSaved, voucher, defaults 
     finally { setSaving(false); }
   }
 
+  const accountSelect = (
+    <Field label={accountLabel} required>
+      <select className="select" name="accountId" value={v.accountId} onChange={f.onChange} required>
+        <option value="">— choose —</option>
+        {accountOptions.map((a) => <option key={a.ID} value={a.ID}>{a.NAME}</option>)}
+      </select>
+    </Field>
+  );
+
   return (
-    <Modal open={open} onClose={onClose} title={isEdit ? `Edit voucher #${voucher.VCH_NO}` : 'New voucher'}
-      footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button type="submit" form="voucher-form" loading={saving}>{isEdit ? 'Save changes' : 'Save voucher'}</Button></>}>
-      <form id="voucher-form" onSubmit={save}>
-        <div className="mb-16">
+    <Modal open={open} onClose={onClose} size="wide" title={isEdit ? `Edit voucher #${voucher.VCH_NO}` : 'New voucher'} subtitle={HELP[v.vchType]}
+      footer={<>
+        {v.amount > 0 && <span className="left">Amount: <strong>{fmtMoney(v.amount)}</strong></span>}
+        <Button variant="secondary" onClick={onClose}>Cancel</Button>
+        <Button type="submit" form="voucher-form" loading={saving}>{isEdit ? 'Save changes' : 'Save voucher'}</Button>
+      </>}>
+      <form id="voucher-form" onSubmit={save} className="form-stack">
+        <div>
           <Segmented value={v.vchType} options={TYPES} onChange={(t) => f.setValues({ ...empty({ vchDate: v.vchDate }), vchType: t, amount: v.amount })} />
         </div>
-        <div className="form-grid">
-          <Field label="Date" required><input className="input" type="date" name="vchDate" value={v.vchDate} onChange={f.onChange} required /></Field>
-          <Field label="Amount (AED)" required><input className="input" type="number" step="0.01" min="0.01" name="amount" value={v.amount} onChange={f.onChange} required placeholder="0.00" /></Field>
 
-          {v.vchType === 'RECEIPT' && (
+        <FormSection title="Entry" cols={3}>
+          <Field label="Date" required><input className="input" type="date" name="vchDate" value={v.vchDate} onChange={f.onChange} required /></Field>
+          <Field label="Amount (AED)" required><input className="input" type="number" step="0.01" min="0.01" name="amount" value={v.amount} onChange={f.onChange} required placeholder="0.00" autoFocus /></Field>
+          {v.vchType !== 'TRANSFER' && accountSelect}
+          {v.vchType === 'TRANSFER' && (
             <>
-              <Field label="Customer" hint="Leave blank for other income">
-                <select className="select" name="customerId" value={v.customerId} onChange={(e) => { f.set('customerId', e.target.value); f.set('installmentId', ''); }}>
-                  <option value="">— none —</option>
-                  {customers.map((c) => <option key={c.ID} value={c.ID}>{c.NAME}{c.OUTSTANDING ? ` (due ${fmtMoney(c.OUTSTANDING)})` : ''}</option>)}
-                </select>
-              </Field>
-              <Field label="EMI instalment" hint={installments.length ? 'Marks the instalment as paid' : 'No pending EMI for this customer'}>
-                <select className="select" name="installmentId" value={v.installmentId} onChange={(e) => pickInstallment(e.target.value)} disabled={!installments.length}>
-                  <option value="">— not an EMI —</option>
-                  {installments.map((i) => <option key={i.ID} value={i.ID}>#{i.SEQ_NO} due {fmtDate(i.DUE_DATE)} — {fmtMoney(i.AMOUNT - i.PAID_AMOUNT)} left</option>)}
+              {accountSelect}
+              <Field label="To account" required>
+                <select className="select" name="toAccountId" value={v.toAccountId} onChange={f.onChange} required>
+                  <option value="">— choose —</option>
+                  {accounts.filter((a) => String(a.ID) !== String(v.accountId)).map((a) => <option key={a.ID} value={a.ID}>{a.NAME}</option>)}
                 </select>
               </Field>
             </>
           )}
+        </FormSection>
 
-          <Field label={accountLabel} required>
-            <select className="select" name="accountId" value={v.accountId} onChange={f.onChange} required>
-              <option value="">— choose —</option>
-              {accountOptions.map((a) => <option key={a.ID} value={a.ID}>{a.NAME}</option>)}
-            </select>
-          </Field>
-
-          {v.vchType === 'TRANSFER' && (
-            <Field label="To account" required>
-              <select className="select" name="toAccountId" value={v.toAccountId} onChange={f.onChange} required>
-                <option value="">— choose —</option>
-                {accounts.filter((a) => String(a.ID) !== String(v.accountId)).map((a) => <option key={a.ID} value={a.ID}>{a.NAME}</option>)}
+        {v.vchType === 'RECEIPT' && (
+          <FormSection title="Customer" description="Leave blank for other income" cols={3}>
+            <Field label="Customer">
+              <select className="select" name="customerId" value={v.customerId} onChange={(e) => { f.set('customerId', e.target.value); f.set('installmentId', ''); }}>
+                <option value="">— none —</option>
+                {customers.map((c) => <option key={c.ID} value={c.ID}>{c.NAME}</option>)}
               </select>
             </Field>
-          )}
+            <Field label="Outstanding"><div className="readonly">{selectedCustomer ? fmtMoney(selectedCustomer.OUTSTANDING) : '—'}</div></Field>
+            <Field label="EMI instalment" hint={installments.length ? 'Marks the instalment as paid' : v.customerId ? 'No pending EMI' : ''}>
+              <select className="select" name="installmentId" value={v.installmentId} onChange={(e) => pickInstallment(e.target.value)} disabled={!installments.length}>
+                <option value="">— not an EMI —</option>
+                {installments.map((i) => <option key={i.ID} value={i.ID}>#{i.SEQ_NO} due {fmtDate(i.DUE_DATE)} — {fmtMoney(i.AMOUNT - i.PAID_AMOUNT)} left</option>)}
+              </select>
+            </Field>
+          </FormSection>
+        )}
 
+        <FormSection title="Details" cols={3}>
           {(v.vchType === 'RECEIPT' || v.vchType === 'PAYMENT') && (
             <Field label={v.vchType === 'PAYMENT' ? 'Expense category' : 'Income category'} required={v.vchType === 'PAYMENT'}>
               <input className="input" list="cat-list" name="category" value={v.category} onChange={f.onChange} placeholder={v.vchType === 'PAYMENT' ? 'Salary, Rent, Hosting …' : 'Software, AMC …'} required={v.vchType === 'PAYMENT'} />
               <datalist id="cat-list">{(categories[v.vchType] || []).map((c) => <option key={c} value={c} />)}</datalist>
             </Field>
           )}
-
           <Field label="Payment mode">
             <select className="select" name="payMode" value={v.payMode} onChange={f.onChange}>{MODES.map((m) => <option key={m} value={m}>{m.charAt(0) + m.slice(1).toLowerCase()}</option>)}</select>
           </Field>
           <Field label="Reference" hint="Cheque / transfer number"><input className="input" name="reference" value={v.reference} onChange={f.onChange} /></Field>
-          <Field label="Details / narration" className="full"><textarea className="textarea" name="narration" value={v.narration} onChange={f.onChange} rows={2} placeholder="What is this entry for?" /></Field>
-        </div>
+          <Field label="Narration" className="full"><input className="input" name="narration" value={v.narration} onChange={f.onChange} placeholder="What is this entry for?" /></Field>
+        </FormSection>
       </form>
     </Modal>
   );

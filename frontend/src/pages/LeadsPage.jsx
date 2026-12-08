@@ -7,7 +7,7 @@ import { useFetch } from '../hooks/useFetch.js';
 import { useForm } from '../hooks/useForm.js';
 import { useToast } from '../context/ToastContext.jsx';
 import { fmtDate, fmtMoney, label, toneOf, today } from '../utils/format.js';
-import { Badge, Button, Card, DataTable, EmptyState, Field, Modal, PageHeader, Segmented } from '../components/ui/index.jsx';
+import { Badge, Button, Card, DataTable, EmptyState, Field, FormSection, Modal, PageHeader, Segmented } from '../components/ui/index.jsx';
 
 export const LEAD_STATUSES = ['NEW', 'CONTACTED', 'FOLLOW_UP', 'DEMO', 'QUOTATION', 'WON', 'LOST'];
 const emptyLead = { companyName: '', contactPerson: '', mobile: '', email: '', city: '', source: '', requirement: '', expectedValue: '', status: 'NEW', nextFollowUp: today(), notes: '' };
@@ -27,20 +27,24 @@ export function LeadForm({ open, onClose, onSaved, lead }) {
     catch (err) { toast.error(err); } finally { setSaving(false); }
   }
   return (
-    <Modal open={open} onClose={onClose} title={lead ? `Edit ${lead.COMPANY_NAME}` : 'New lead'}
-      footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button type="submit" form="lead-form" loading={saving}>{lead ? 'Save' : 'Add lead'}</Button></>}>
-      <form id="lead-form" onSubmit={save} className="form-grid">
-        <Field label="Company / jeweller" required><input className="input" name="companyName" value={v.companyName} onChange={f.onChange} required autoFocus /></Field>
-        <Field label="Contact person"><input className="input" name="contactPerson" value={v.contactPerson} onChange={f.onChange} /></Field>
-        <Field label="Mobile"><input className="input" name="mobile" value={v.mobile} onChange={f.onChange} /></Field>
-        <Field label="Email"><input className="input" type="email" name="email" value={v.email} onChange={f.onChange} /></Field>
-        <Field label="City"><input className="input" name="city" value={v.city} onChange={f.onChange} /></Field>
-        <Field label="Source"><input className="input" list="src-list" name="source" value={v.source} onChange={f.onChange} placeholder="Reference, Walk-in, Instagram …" /><datalist id="src-list">{['Reference', 'Walk-in', 'Instagram', 'Website', 'Exhibition', 'Cold call'].map((s) => <option key={s} value={s} />)}</datalist></Field>
-        <Field label="Requirement" className="full"><textarea className="textarea" name="requirement" value={v.requirement} onChange={f.onChange} rows={2} placeholder="What do they need?" /></Field>
-        <Field label="Expected value (AED)"><input className="input" type="number" step="0.01" min="0" name="expectedValue" value={v.expectedValue} onChange={f.onChange} /></Field>
-        <Field label="Stage"><select className="select" name="status" value={v.status} onChange={f.onChange}>{LEAD_STATUSES.map((s) => <option key={s} value={s}>{label(s)}</option>)}</select></Field>
-        <Field label="Next follow-up"><input className="input" type="date" name="nextFollowUp" value={v.nextFollowUp} onChange={f.onChange} /></Field>
-        <Field label="Notes"><input className="input" name="notes" value={v.notes} onChange={f.onChange} /></Field>
+    <Modal open={open} onClose={onClose} size="wide" title={lead ? 'Edit lead' : 'New lead'} subtitle={lead ? lead.COMPANY_NAME : 'A prospect to follow up until they buy'}
+      footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button type="submit" form="lead-form" loading={saving}>{lead ? 'Save changes' : 'Add lead'}</Button></>}>
+      <form id="lead-form" onSubmit={save} className="form-stack">
+        <FormSection title="Contact" cols={3}>
+          <Field label="Company / jeweller" required><input className="input" name="companyName" value={v.companyName} onChange={f.onChange} required autoFocus /></Field>
+          <Field label="Contact person"><input className="input" name="contactPerson" value={v.contactPerson} onChange={f.onChange} /></Field>
+          <Field label="Mobile"><input className="input" name="mobile" value={v.mobile} onChange={f.onChange} placeholder="05x xxx xxxx" /></Field>
+          <Field label="Email"><input className="input" type="email" name="email" value={v.email} onChange={f.onChange} /></Field>
+          <Field label="City"><input className="input" name="city" value={v.city} onChange={f.onChange} /></Field>
+          <Field label="Source"><input className="input" list="src-list" name="source" value={v.source} onChange={f.onChange} placeholder="Reference, Walk-in, Instagram …" /><datalist id="src-list">{['Reference', 'Walk-in', 'Instagram', 'Website', 'Exhibition', 'Cold call'].map((s) => <option key={s} value={s} />)}</datalist></Field>
+        </FormSection>
+        <FormSection title="Opportunity" cols={3}>
+          <Field label="Requirement" className="full"><input className="input" name="requirement" value={v.requirement} onChange={f.onChange} placeholder="What do they need?" /></Field>
+          <Field label="Expected value (AED)"><input className="input" type="number" step="0.01" min="0" name="expectedValue" value={v.expectedValue} onChange={f.onChange} placeholder="0.00" /></Field>
+          <Field label="Stage"><select className="select" name="status" value={v.status} onChange={f.onChange}>{LEAD_STATUSES.map((s) => <option key={s} value={s}>{label(s)}</option>)}</select></Field>
+          <Field label="Next follow-up"><input className="input" type="date" name="nextFollowUp" value={v.nextFollowUp} onChange={f.onChange} /></Field>
+          <Field label="Notes" className="full"><input className="input" name="notes" value={v.notes} onChange={f.onChange} /></Field>
+        </FormSection>
       </form>
     </Modal>
   );

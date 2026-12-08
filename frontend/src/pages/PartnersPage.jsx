@@ -7,7 +7,7 @@ import { useFetch } from '../hooks/useFetch.js';
 import { useForm } from '../hooks/useForm.js';
 import { useToast } from '../context/ToastContext.jsx';
 import { fmtAED, fmtMoney, today } from '../utils/format.js';
-import { Badge, Button, Card, DataTable, Field, Modal, PageHeader, Spinner, StatCard } from '../components/ui/index.jsx';
+import { Badge, Button, Card, DataTable, Field, FormSection, Modal, PageHeader, Spinner, StatCard } from '../components/ui/index.jsx';
 import VoucherForm from '../components/VoucherForm.jsx';
 
 export default function PartnersPage() {
@@ -94,17 +94,23 @@ function AccountModal({ open, account, onClose, onSaved }) {
     catch (err) { toast.error(err); } finally { setSaving(false); }
   }
   return (
-    <Modal open={open} onClose={onClose} title={isEdit ? `Edit ${account.NAME}` : 'Add partner / account'} size="narrow"
-      footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button type="submit" form="acc-form" loading={saving}>{isEdit ? 'Save' : 'Add'}</Button></>}>
-      <form id="acc-form" onSubmit={save} className="grid" style={{ gap: 14 }}>
-        <Field label="Name" required><input className="input" name="name" value={v.name} onChange={f.onChange} required /></Field>
-        <Field label="Type"><select className="select" name="kind" value={v.kind} onChange={f.onChange}><option value="PARTNER">Partner</option><option value="COMPANY">Company account</option></select></Field>
-        {v.kind === 'PARTNER' && <Field label="Profit share %" required><input className="input" type="number" step="0.01" min="0" max="100" name="sharePct" value={v.sharePct} onChange={f.onChange} required /></Field>}
-        <Field label="Opening balance (AED)" hint="Cash this account already held when you started using the software"><input className="input" type="number" step="0.01" name="openingBal" value={v.openingBal} onChange={f.onChange} /></Field>
-        <Field label="Opening date"><input className="input" type="date" name="openingDate" value={v.openingDate} onChange={f.onChange} /></Field>
-        <Field label="Mobile"><input className="input" name="mobile" value={v.mobile} onChange={f.onChange} /></Field>
-        <Field label="Email"><input className="input" type="email" name="email" value={v.email} onChange={f.onChange} /></Field>
-        {isEdit && <label className="flex items-center gap-8"><input type="checkbox" name="active" checked={!!v.active} onChange={f.onChange} /> Active</label>}
+    <Modal open={open} onClose={onClose} title={isEdit ? 'Edit account' : 'Add partner / account'} subtitle={isEdit ? account.NAME : 'A partner with a profit share, or a company cash / bank account'}
+      footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button type="submit" form="acc-form" loading={saving}>{isEdit ? 'Save changes' : 'Add'}</Button></>}>
+      <form id="acc-form" onSubmit={save} className="form-stack">
+        <FormSection title="Account" cols={2}>
+          <Field label="Name" required><input className="input" name="name" value={v.name} onChange={f.onChange} required autoFocus /></Field>
+          <Field label="Type"><select className="select" name="kind" value={v.kind} onChange={f.onChange}><option value="PARTNER">Partner</option><option value="COMPANY">Company account</option></select></Field>
+          {v.kind === 'PARTNER' && <Field label="Profit share %" required><input className="input" type="number" step="0.01" min="0" max="100" name="sharePct" value={v.sharePct} onChange={f.onChange} required /></Field>}
+          {isEdit && <Field label="Status"><label className="check" style={{ height: 36 }}><input type="checkbox" name="active" checked={!!v.active} onChange={f.onChange} /> Active</label></Field>}
+        </FormSection>
+        <FormSection title="Opening balance" description="Cash already held when you started using the software" cols={2}>
+          <Field label="Opening balance (AED)"><input className="input" type="number" step="0.01" name="openingBal" value={v.openingBal} onChange={f.onChange} /></Field>
+          <Field label="As on"><input className="input" type="date" name="openingDate" value={v.openingDate} onChange={f.onChange} /></Field>
+        </FormSection>
+        <FormSection title="Contact" cols={2}>
+          <Field label="Mobile"><input className="input" name="mobile" value={v.mobile} onChange={f.onChange} /></Field>
+          <Field label="Email"><input className="input" type="email" name="email" value={v.email} onChange={f.onChange} /></Field>
+        </FormSection>
       </form>
     </Modal>
   );

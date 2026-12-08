@@ -7,7 +7,7 @@ import { useFetch } from '../hooks/useFetch.js';
 import { useForm } from '../hooks/useForm.js';
 import { useToast } from '../context/ToastContext.jsx';
 import { fmtDate, fmtMoney, fmtAED, label, toneOf, today, addDays, contractEnd, addMonths } from '../utils/format.js';
-import { Badge, Button, Card, ConfirmDialog, DataTable, Field, Modal, PageHeader, Spinner, StatCard, Tabs } from '../components/ui/index.jsx';
+import { Badge, Button, Card, ConfirmDialog, DataTable, Field, FormSection, Modal, PageHeader, Spinner, StatCard, Tabs } from '../components/ui/index.jsx';
 import CustomerForm from '../components/CustomerForm.jsx';
 import VoucherForm from '../components/VoucherForm.jsx';
 
@@ -145,13 +145,14 @@ function RenewModal({ open, onClose, customer, onConfirm, busy }) {
   const f = useForm({ amount: customer.AMC_AMOUNT, startDate: customer.END_DATE ? addDays(customer.END_DATE, 1) : today() });
   const end = contractEnd(f.values.startDate);
   return (
-    <Modal open={open} onClose={onClose} title="Renew AMC" size="narrow"
-      footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button loading={busy} onClick={() => onConfirm(f.values)}>Renew</Button></>}>
-      <p className="text-muted mb-16">Adds an AMC charge of the amount below and moves the contract period forward by one year.</p>
-      <div className="grid" style={{ gap: 14 }}>
-        <Field label="New period starts"><input className="input" type="date" name="startDate" value={f.values.startDate} onChange={f.onChange} /></Field>
-        <Field label="Ends" hint="Automatic"><input className="input" value={fmtDate(end)} readOnly /></Field>
-        <Field label="AMC amount (AED)"><input className="input" type="number" step="0.01" min="0" name="amount" value={f.values.amount} onChange={f.onChange} /></Field>
+    <Modal open={open} onClose={onClose} title="Renew AMC" subtitle={`${customer.NAME} — adds an AMC charge and moves the contract forward by one year`}
+      footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button loading={busy} onClick={() => onConfirm(f.values)} icon={RefreshCw}>Renew</Button></>}>
+      <div className="form-stack">
+        <FormSection title="New period" cols={3}>
+          <Field label="Starts"><input className="input" type="date" name="startDate" value={f.values.startDate} onChange={f.onChange} /></Field>
+          <Field label="Ends" hint="Automatic"><div className="readonly">{fmtDate(end)}</div></Field>
+          <Field label="AMC amount (AED)"><input className="input" type="number" step="0.01" min="0" name="amount" value={f.values.amount} onChange={f.onChange} /></Field>
+        </FormSection>
       </div>
     </Modal>
   );
@@ -160,13 +161,15 @@ function RenewModal({ open, onClose, customer, onConfirm, busy }) {
 function ChargeModal({ open, onClose, onConfirm, busy }) {
   const f = useForm({ invDate: today(), invType: 'OTHER', description: '', amount: '' });
   return (
-    <Modal open={open} onClose={onClose} title="Add charge" size="narrow"
-      footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button loading={busy} onClick={() => onConfirm(f.values)}>Add</Button></>}>
-      <div className="grid" style={{ gap: 14 }}>
-        <Field label="Date"><input className="input" type="date" name="invDate" value={f.values.invDate} onChange={f.onChange} /></Field>
-        <Field label="Type"><select className="select" name="invType" value={f.values.invType} onChange={f.onChange}><option value="OTHER">Other work / charge</option><option value="AMC">AMC</option></select></Field>
-        <Field label="Description"><input className="input" name="description" value={f.values.description} onChange={f.onChange} placeholder="Extra module, training, visit …" /></Field>
-        <Field label="Amount (AED)" required><input className="input" type="number" step="0.01" min="0.01" name="amount" value={f.values.amount} onChange={f.onChange} /></Field>
+    <Modal open={open} onClose={onClose} title="Add charge" subtitle="Extra work or an AMC charge the customer has to pay"
+      footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button loading={busy} onClick={() => onConfirm(f.values)} icon={Plus}>Add charge</Button></>}>
+      <div className="form-stack">
+        <FormSection title="Charge" cols={3}>
+          <Field label="Date"><input className="input" type="date" name="invDate" value={f.values.invDate} onChange={f.onChange} /></Field>
+          <Field label="Type"><select className="select" name="invType" value={f.values.invType} onChange={f.onChange}><option value="OTHER">Other work / charge</option><option value="AMC">AMC</option></select></Field>
+          <Field label="Amount (AED)" required><input className="input" type="number" step="0.01" min="0.01" name="amount" value={f.values.amount} onChange={f.onChange} placeholder="0.00" autoFocus /></Field>
+          <Field label="Description" className="full"><input className="input" name="description" value={f.values.description} onChange={f.onChange} placeholder="Extra module, training, visit …" /></Field>
+        </FormSection>
       </div>
     </Modal>
   );
@@ -179,23 +182,24 @@ function EmiModal({ open, onClose, customer, onConfirm, busy }) {
   const total = Number(f.values.totalAmount) || 0;
   const each = Math.floor((total / n) * 100) / 100;
   return (
-    <Modal open={open} onClose={onClose} title="Create EMI plan"
-      footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button loading={busy} onClick={() => onConfirm(f.values)}>Create plan</Button></>}>
-      <div className="form-grid">
-        <Field label="Total amount (AED)" required hint={`Outstanding now: ${fmtMoney(customer.OUTSTANDING)}`}><input className="input" type="number" step="0.01" min="0.01" name="totalAmount" value={f.values.totalAmount} onChange={f.onChange} /></Field>
-        <Field label="Number of months" required><input className="input" type="number" min="1" max="120" name="installments" value={f.values.installments} onChange={f.onChange} /></Field>
-        <Field label="First due date" required><input className="input" type="date" name="startDate" value={f.values.startDate} onChange={f.onChange} /></Field>
-        <Field label="Notes"><input className="input" name="notes" value={f.values.notes} onChange={f.onChange} /></Field>
+    <Modal open={open} onClose={onClose} size="wide" title="Create EMI plan" subtitle={`${customer.NAME} — split the amount into equal monthly instalments`}
+      footer={<><span className="left">{total > 0 ? `${fmtMoney(each)} × ${n} months` : ''}</span><Button variant="secondary" onClick={onClose}>Cancel</Button><Button loading={busy} onClick={() => onConfirm(f.values)} icon={CalendarPlus}>Create plan</Button></>}>
+      <div className="form-stack">
+        <FormSection title="Plan" cols={4}>
+          <Field label="Total amount (AED)" required hint={`Outstanding now: ${fmtMoney(customer.OUTSTANDING)}`}><input className="input" type="number" step="0.01" min="0.01" name="totalAmount" value={f.values.totalAmount} onChange={f.onChange} autoFocus /></Field>
+          <Field label="Number of months" required><input className="input" type="number" min="1" max="120" name="installments" value={f.values.installments} onChange={f.onChange} /></Field>
+          <Field label="First due date" required><input className="input" type="date" name="startDate" value={f.values.startDate} onChange={f.onChange} /></Field>
+          <Field label="Notes"><input className="input" name="notes" value={f.values.notes} onChange={f.onChange} /></Field>
+        </FormSection>
+        {total > 0 && f.values.startDate && (
+          <FormSection title="Schedule preview" description={total - each * n > 0.004 ? `last instalment ${fmtMoney(total - each * (n - 1))} to make the total exact` : ''} cols={1}>
+            <div className="flex flex-wrap gap-8">
+              {Array.from({ length: Math.min(n, 24) }, (_, i) => <Badge key={i} tone="neutral">#{i + 1} · {fmtDate(addMonths(f.values.startDate, i))} · {fmtMoney(i === n - 1 ? total - each * (n - 1) : each)}</Badge>)}
+              {n > 24 && <Badge tone="neutral">… {n - 24} more</Badge>}
+            </div>
+          </FormSection>
+        )}
       </div>
-      {total > 0 && f.values.startDate && (
-        <div className="mt-16">
-          <div className="small text-muted mb-8">Schedule preview — {fmtMoney(each)} per month{total - each * n > 0.004 ? `, last one ${fmtMoney(total - each * (n - 1))}` : ''}</div>
-          <div className="flex flex-wrap gap-8">
-            {Array.from({ length: Math.min(n, 24) }, (_, i) => <Badge key={i} tone="neutral">#{i + 1} {fmtDate(addMonths(f.values.startDate, i))}</Badge>)}
-            {n > 24 && <Badge tone="neutral">… {n - 24} more</Badge>}
-          </div>
-        </div>
-      )}
     </Modal>
   );
 }

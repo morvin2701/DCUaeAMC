@@ -100,8 +100,10 @@ export function DataTable({ columns, rows, rowKey = 'ID', loading, emptyText = '
   );
 }
 
-/** Centered dialog. Closes on Escape or the X button. */
-export function Modal({ open, title, onClose, children, footer, size }) {
+/** Centered dialog. Closes on Escape or the X button.
+ *  <Modal open title subtitle onClose footer size="wide|narrow" plain>…</Modal>
+ *  By default the body has a grey background so <FormSection> cards stand out; `plain` keeps it white. */
+export function Modal({ open, title, subtitle, onClose, children, footer, size, plain }) {
   useEffect(() => {
     if (!open) return;
     const onKey = (e) => e.key === 'Escape' && onClose?.();
@@ -113,20 +115,30 @@ export function Modal({ open, title, onClose, children, footer, size }) {
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose?.()}>
       <div className={`modal ${size || ''}`} role="dialog" aria-modal="true">
         <div className="modal-header">
-          <h2>{title}</h2>
-          <Button variant="ghost" icon={X} onClick={onClose} aria-label="Close" />
+          <div><h2>{title}</h2>{subtitle && <div className="modal-sub">{subtitle}</div>}</div>
+          <Button variant="ghost" size="sm" icon={X} onClick={onClose} aria-label="Close" />
         </div>
-        <div className="modal-body">{children}</div>
+        <div className={`modal-body ${plain ? 'plain' : ''}`}>{children}</div>
         {footer && <div className="modal-footer">{footer}</div>}
       </div>
     </div>
   );
 }
 
+/** A titled group of fields inside a form. <FormSection title="Contact" description="…" cols={3}>fields</FormSection> */
+export function FormSection({ title, description, cols = 2, children }) {
+  return (
+    <section className="form-section">
+      {(title || description) && <div className="form-section-head"><h4>{title}</h4>{description && <span>{description}</span>}</div>}
+      <div className={`form-grid ${cols === 3 ? 'cols-3' : cols === 4 ? 'cols-4' : ''}`}>{children}</div>
+    </section>
+  );
+}
+
 /** "Are you sure?" dialog. <ConfirmDialog open title message onConfirm onClose danger /> */
 export function ConfirmDialog({ open, title = 'Please confirm', message, confirmText = 'Delete', onConfirm, onClose, loading }) {
   return (
-    <Modal open={open} title={title} onClose={onClose} size="narrow"
+    <Modal open={open} title={title} onClose={onClose} size="narrow" plain
       footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button variant="danger" loading={loading} onClick={onConfirm}>{confirmText}</Button></>}>
       <p>{message}</p>
     </Modal>

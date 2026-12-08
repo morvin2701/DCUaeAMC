@@ -7,7 +7,7 @@ import { useForm } from '../hooks/useForm.js';
 import { useToast } from '../context/ToastContext.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { fmtDate } from '../utils/format.js';
-import { Badge, Button, Card, DataTable, Field, Modal, PageHeader } from '../components/ui/index.jsx';
+import { Badge, Button, Card, DataTable, Field, FormSection, Modal, PageHeader } from '../components/ui/index.jsx';
 
 export default function SettingsPage() {
   const toast = useToast();
@@ -77,16 +77,20 @@ export default function SettingsPage() {
 
       <Modal open={addOpen} onClose={() => setAddOpen(false)} title="Add user" size="narrow"
         footer={<><Button variant="secondary" onClick={() => setAddOpen(false)}>Cancel</Button><Button type="submit" form="add-user" loading={busy}>Create</Button></>}>
-        <form id="add-user" onSubmit={addUser} className="grid" style={{ gap: 14 }}>
-          <Field label="Full name" required><input className="input" name="name" value={nu.values.name} onChange={nu.onChange} required /></Field>
-          <Field label="Username" required><input className="input" name="username" value={nu.values.username} onChange={nu.onChange} required /></Field>
-          <Field label="Password" required><input className="input" type="password" name="password" value={nu.values.password} onChange={nu.onChange} required minLength={6} /></Field>
+        <form id="add-user" onSubmit={addUser} className="form-stack">
+          <FormSection title="Login" cols={1}>
+            <Field label="Full name" required><input className="input" name="name" value={nu.values.name} onChange={nu.onChange} required autoFocus /></Field>
+            <Field label="Username" required><input className="input" name="username" value={nu.values.username} onChange={nu.onChange} required /></Field>
+            <Field label="Password" required hint="At least 6 characters"><input className="input" type="password" name="password" value={nu.values.password} onChange={nu.onChange} required minLength={6} /></Field>
+          </FormSection>
         </form>
       </Modal>
       <Modal open={!!resetUser} onClose={() => setResetUser(null)} title={`Reset password — ${resetUser?.name}`} size="narrow"
         footer={<><Button variant="secondary" onClick={() => setResetUser(null)}>Cancel</Button><Button type="submit" form="reset-pw" loading={busy}>Set password</Button></>}>
-        <form id="reset-pw" onSubmit={doReset}>
-          <Field label="New password" required><input className="input" type="password" value={resetPw} onChange={(e) => setResetPw(e.target.value)} required minLength={6} autoFocus /></Field>
+        <form id="reset-pw" onSubmit={doReset} className="form-stack">
+          <FormSection title="New password" cols={1}>
+            <Field label="Password" required hint="At least 6 characters"><input className="input" type="password" value={resetPw} onChange={(e) => setResetPw(e.target.value)} required minLength={6} autoFocus /></Field>
+          </FormSection>
         </form>
       </Modal>
     </>
