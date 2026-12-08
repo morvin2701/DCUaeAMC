@@ -13,3 +13,5 @@ export const notFound = (msg = 'Not found', code = 'NOT_FOUND') => new HttpError
 
 /** Wrap an async route handler so a thrown error reaches the error middleware (Express 4 does not do this). */
 export const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+
+export const forbidden = (message = 'Forbidden', code = 'FORBIDDEN') => new HttpError(403, message, code);

@@ -12,7 +12,8 @@ import { Badge, Button, Card, DataTable, Field, FormSection, Modal, PageHeader }
 export default function SettingsPage() {
   const toast = useToast();
   const { user } = useAuth();
-  const users = useFetch(() => authApi.users(), []);
+  const isAdmin = user?.role === 'ADMIN';
+  const users = useFetch(() => (isAdmin ? authApi.users() : Promise.resolve({ rows: [] })), [isAdmin]);
   const pw = useForm({ currentPassword: '', newPassword: '', confirm: '' });
   const nu = useForm({ username: '', name: '', password: '' });
   const [addOpen, setAddOpen] = useState(false);
@@ -43,8 +44,8 @@ export default function SettingsPage() {
 
   return (
     <>
-      <PageHeader title="Settings" subtitle="Your password and the logins of this software" />
-      <div className="grid grid-2">
+      <PageHeader title="Settings" subtitle={isAdmin ? "Your password and the logins of this software" : "Your password"} />
+      <div className={isAdmin ? "grid grid-2" : "grid"} style={isAdmin ? undefined : { maxWidth: 560 }}>
         <Card title="Change my password">
           <form onSubmit={changePassword} className="grid" style={{ gap: 14 }}>
             <Field label="Current password" required><input className="input" type="password" name="currentPassword" value={pw.values.currentPassword} onChange={pw.onChange} required /></Field>
@@ -53,7 +54,7 @@ export default function SettingsPage() {
             <div><Button type="submit" icon={KeyRound} loading={busy}>Update password</Button></div>
           </form>
         </Card>
-        <Card title="Users" actions={<Button size="sm" icon={UserPlus} onClick={() => setAddOpen(true)}>Add user</Button>} tight>
+        {isAdmin && <Card title="Users" actions={<Button size="sm" icon={UserPlus} onClick={() => setAddOpen(true)}>Add user</Button>} tight>
           <DataTable loading={users.loading} rows={users.data?.rows || []} rowKey="id" columns={[
             { key: 'name', header: 'Name', render: (u) => <><div className="fw-600">{u.name}</div><div className="small text-muted">@{u.username}</div></> },
             { key: 'active', header: 'Status', render: (u) => <Badge tone={u.active ? 'success' : 'neutral'}>{u.active ? 'Active' : 'Disabled'}</Badge> },
@@ -64,7 +65,7 @@ export default function SettingsPage() {
                 {u.id !== user.id && <Button size="sm" variant="ghost" onClick={() => toggleActive(u)}>{u.active ? 'Disable' : 'Enable'}</Button>}
               </div>) },
           ]} />
-        </Card>
+        </Card>}
       </div>
       <Card className="mt-16" title="About">
         <dl className="kv">

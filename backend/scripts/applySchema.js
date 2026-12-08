@@ -37,7 +37,7 @@ async function seed() {
   // First login
   if (!(await one('SELECT TOP 1 ID FROM APP_USER'))) {
     const hash = bcrypt.hashSync(env.admin.password, 10);
-    await exec('INSERT INTO APP_USER (USERNAME, PASSWORD_HASH, FULL_NAME) VALUES (@u, @h, @n)', { u: env.admin.user, h: hash, n: 'Administrator' });
+    await exec("INSERT INTO APP_USER (USERNAME, PASSWORD_HASH, FULL_NAME, ROLE) VALUES (@u, @h, @n, 'ADMIN')", { u: String(env.admin.user).toLowerCase(), h: hash, n: 'Administrator' });
     console.log(`seed   admin user "${env.admin.user}"`);
   }
   // Company account + the three partners (edit names / shares / opening balances in the Partners page)
