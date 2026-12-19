@@ -142,6 +142,9 @@ r.get('/hisab', wrap(async (req, res) => {
     a.OWN_BALANCE = round2(Number(a.OPENING_BAL) + a.PROFIT_SHARE_ALL + Number(a.CAPITAL_ALL) - Number(a.DRAWINGS_ALL));
   });
   const company = accounts.filter((a) => a.KIND === 'COMPANY');
+  // The company account has no profit share, so whatever it collected in the period (net of what it paid and
+  // transferred) is simply the partners' money still lying with the company: it "gives" that in the settlement.
+  for (const a of company) a.SETTLE = round2(Number(a.COLLECTED) - Number(a.PAID) + Number(a.TRANSFER_IN) - Number(a.TRANSFER_OUT));
   const totalCash = round2(company.reduce((s, a) => s + Number(a.BALANCE), 0));
   const sharePct = round2(partners.reduce((s, a) => s + Number(a.SHARE_PCT), 0));
   const ownTotal = round2(partners.reduce((s, a) => s + a.OWN_BALANCE, 0));
