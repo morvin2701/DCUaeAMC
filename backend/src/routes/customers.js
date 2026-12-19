@@ -49,7 +49,10 @@ r.get('/customers', wrap(async (req, res) => {
   const rows = await query(`${SELECT}
     WHERE (@search = '%%' OR c.NAME LIKE @search OR c.HDD LIKE @search OR c.CONTACT_PERSON LIKE @search OR c.MOBILE LIKE @search OR c.EMAIL LIKE @search OR c.CITY LIKE @search OR c.SOFTWARE_VERSION LIKE @search)
       AND (@status IS NULL OR c.STATUS = @status)
-    ORDER BY c.NAME`, { search, status });
+    -- HDD code order: DC0001…, DC0002… by the number inside the code; customers without a code come last, by name
+    ORDER BY CASE WHEN c.HDD IS NULL THEN 1 ELSE 0 END,
+             TRY_CAST(SUBSTRING(c.HDD, PATINDEX('%[0-9]%', c.HDD + '0'), 10) AS INT),
+             c.HDD, c.NAME`, { search, status });
   res.json({ success: true, rows: rows.map(withOutstanding) });
 }));
 
