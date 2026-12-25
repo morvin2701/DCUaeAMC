@@ -75,10 +75,22 @@ frontend/src/
 `GET accounts` · `GET accounts/:id/statement` · `GET hisab?from&to` · `GET/POST leads` · `POST leads/:id/followups` ·
 `GET reports/monthly?year` · `GET reports/categories?year` · `GET reports/outstanding` · `GET dashboard`
 
-## Deploy
+## Deploy (how it is live today)
 
-* **Frontend → Vercel**: root directory `frontend`, build `npm run build`, output `dist`,
-  env `VITE_API_URL=https://<api-host>/api`. `vercel.json` already rewrites all routes to `index.html`.
-* **Backend → DataCare Windows server**: copy `backend/`, create `.env` with `NODE_ENV=production`,
-  `CORS_ORIGIN=https://<vercel-app>.vercel.app`, a strong `JWT_SECRET`; run `npm ci && npm run db:apply && npm start`
-  as a Windows service (NSSM) on port 4100 behind IIS/HTTPS.
+Both the React frontend **and** the Node API run on one Vercel project, `dcuaeamc`
+(https://dcuaeamc.vercel.app). Only the SQL Server database stays on the DataCare Windows server.
+
+* **GitHub → Vercel**: the repo `morvin2701/DCUaeAMC` is connected to the Vercel project.
+  Every `git push origin main` builds and goes live in about 1 minute. Nothing else to do.
+* **How one project serves both**: `vercel.json` at the root says build = `npm run build`
+  (installs + builds `frontend/`), output = `frontend/dist`. Requests to `/api/*` are rewritten to
+  `api/index.js`, a serverless function that exports the Express app from `backend/src/app.js`;
+  every other path falls back to `index.html` (React router). Region `bom1` (Mumbai), near the DB.
+* **Environment variables** (Vercel → Project → Settings → Environment Variables):
+  `DB_SERVER`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_AUTH`, `JWT_SECRET`,
+  `CORS_ORIGIN=https://dcuaeamc.vercel.app`, `VITE_API_URL=/api`.
+* **Database changes**: new `backend/database/NNN_*.sql` files are applied from a laptop with
+  `cd backend && npm run db:apply` (uses `backend/.env`); Vercel never runs migrations.
+* **Vercel only deploys commits whose author e-mail belongs to the Vercel account**
+  (vekariyamorvin@gmail.com). The repo's local git config already sets that.
+* Logs / past deploys: `vercel ls dcuaeamc` or the Vercel dashboard.
