@@ -101,10 +101,21 @@ function fixDates(rows) {
 export async function query(text, params = {}, trx = null) {
   const run = async () => {
     const req = trx ? trx.request() : (await getPool()).request();
-    const result = await bind(req, params).query(text);
+    const result = await timed(text, () => bind(req, params).query(text));
     return fixDates(result.recordset || []);
   };
   return trx ? run() : withRetry(run);
+}
+
+/** Log any statement slower than SLOW_SQL_MS (default 2000) so a slow page can be traced in the server / Vercel logs. */
+const SLOW_MS = Number(process.env.SLOW_SQL_MS || 2000);
+async function timed(text, fn) {
+  const started = Date.now();
+  try { return await fn(); }
+  finally {
+    const ms = Date.now() - started;
+    if (ms >= SLOW_MS) console.warn(`[slow sql] ${ms} ms: ${text.replace(/\s+/g, ' ').trim().slice(0, 160)}`);
+  }
 }
 
 /**
@@ -115,7 +126,7 @@ export async function query(text, params = {}, trx = null) {
 export async function queryMany(text, params = {}) {
   return withRetry(async () => {
     const req = (await getPool()).request();
-    const result = await bind(req, params).query(text);
+    const result = await timed(text, () => bind(req, params).query(text));
     return result.recordsets.map((rs) => fixDates(rs));
   });
 }

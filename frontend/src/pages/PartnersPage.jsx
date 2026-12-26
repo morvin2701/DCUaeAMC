@@ -67,13 +67,13 @@ export default function PartnersPage() {
         {(range.from || range.to) && <Button size="sm" variant="ghost" onClick={() => setRange({ from: '', to: '' })}>Reset</Button>}
         {settledUpTo && <Badge tone="info" title="Opening balances already include every hisab up to this date; earlier vouchers are not counted again">Settled up to {fmtDate(settledUpTo)}</Badge>}
         <div className="spacer" />
-        {Math.abs(totals.sharePct - 100) > 0.01 && <Badge tone="warning">Shares add up to {totals.sharePct}% — should be 100%</Badge>}
+        {(totals.sharePct > 100 || totals.sharePct < 99.9) && <Badge tone="warning">Shares add up to {totals.sharePct}% — should be 100% (or 3 × 33.33%)</Badge>}
       </div>
 
       <div className="grid grid-4">
         <StatCard label={`Income (${periodLabel})`} value={fmtAED(totals.income)} tone="success" hint="all customer receipts, whoever collected" />
         <StatCard label={`Company expenses (${periodLabel})`} value={fmtAED(totals.expenses)} tone="danger" hint="payment vouchers" />
-        <StatCard label="Profit to share" value={fmtAED(totals.profit)} tone={totals.profit >= 0 ? 'primary' : 'danger'} hint={`income − expenses, split ${partners.map((a) => `${a.SHARE_PCT}%`).join(' / ')}`} />
+        <StatCard label="Profit to share" value={fmtAED(totals.profit)} tone={totals.profit >= 0 ? 'primary' : 'danger'} hint={`split ${partners.map((a) => `${a.SHARE_PCT}%`).join(' / ')}${totals.undistributed ? ` · ${fmtMoney(totals.undistributed)} not split, stays in company` : ''}`} />
         <StatCard label="Partners' own money" value={fmtAED(totals.ownTotal)} tone="info" hint="opening + profit shares since settled date + capital − drawings" />
       </div>
 
@@ -89,7 +89,7 @@ export default function PartnersPage() {
           { key: 'OPENING_BAL', header: 'Opening', num: true, render: (a) => <span className="text-muted">{fmtMoney(a.OPENING_BAL)}</span> },
           { key: 'OWN_BALANCE', header: 'Own balance', num: true, render: (a) => <span className="fw-600">{fmtMoney(a.OWN_BALANCE)}</span> },
           { key: 'x', header: '', render: (a) => <div className="row-actions"><Button size="sm" variant="ghost" icon={FileText} title="Statement" onClick={() => navigate(`/partners/${a.ID}/statement`)} /><Button size="sm" variant="ghost" icon={Pencil} onClick={() => setEdit(a)} /></div> },
-        ]} footer={<tr><td>Total</td><td className="num">{fmtMoney(sum(partners, 'COLLECTED'))}</td><td className="num">{fmtMoney(sum(partners, 'PAID'))}</td><td className="num">{fmtMoney(sum(partners, 'TRANSFER_IN'))} / {fmtMoney(sum(partners, 'TRANSFER_OUT'))}</td><td className="num">{fmtMoney(sum(partners, 'PROFIT_SHARE'))}</td><td className="num">{Math.abs(withCompany) < 0.005 ? 'balanced' : <span className="text-muted nowrap">{fmtMoney(withCompany)} in company a/c</span>}</td><td className="num">{fmtMoney(sum(partners, 'CAPITAL'))} / {fmtMoney(sum(partners, 'DRAWINGS'))}</td><td className="num">{fmtMoney(sum(partners, 'OPENING_BAL'))}</td><td className="num">{fmtMoney(sum(partners, 'OWN_BALANCE'))}</td><td /></tr>} />
+        ]} footer={<tr><td>Total</td><td className="num">{fmtMoney(sum(partners, 'COLLECTED'))}</td><td className="num">{fmtMoney(sum(partners, 'PAID'))}</td><td className="num">{fmtMoney(sum(partners, 'TRANSFER_IN'))} / {fmtMoney(sum(partners, 'TRANSFER_OUT'))}</td><td className="num">{fmtMoney(sum(partners, 'PROFIT_SHARE'))}{totals.undistributed ? <div className="small text-muted nowrap">+ {fmtMoney(totals.undistributed)} stays in company</div> : null}</td><td className="num">{Math.abs(withCompany) < 0.005 ? 'balanced' : <span className="text-muted nowrap">{fmtMoney(withCompany)} in company a/c</span>}</td><td className="num">{fmtMoney(sum(partners, 'CAPITAL'))} / {fmtMoney(sum(partners, 'DRAWINGS'))}</td><td className="num">{fmtMoney(sum(partners, 'OPENING_BAL'))}</td><td className="num">{fmtMoney(sum(partners, 'OWN_BALANCE'))}</td><td /></tr>} />
       </Card>
 
       <div className="grid grid-2 mt-16">

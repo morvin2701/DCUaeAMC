@@ -9,8 +9,12 @@ import { addDays } from '../utils/dates.js';
 const r = Router();
 
 // GET /api/accounts — every account with its current cash balance
+/** Company account first, then partners alphabetically (sorting is done in JS, see the note in /hisab). */
+const byKindThenName = (x, y) => (x.KIND === 'COMPANY' ? 0 : 1) - (y.KIND === 'COMPANY' ? 0 : 1) || String(x.NAME).localeCompare(String(y.NAME));
+
 r.get('/accounts', wrap(async (_req, res) => {
-  const rows = await query(`SELECT a.*, ${ACCOUNT_BALANCE_SQL} FROM ACCOUNT a ORDER BY CASE a.KIND WHEN 'COMPANY' THEN 0 ELSE 1 END, a.NAME`);
+  const rows = await query(`SELECT a.*, ${ACCOUNT_BALANCE_SQL} FROM ACCOUNT a`);
+  rows.sort(byKindThenName);
   res.json({ success: true, rows });
 }));
 
@@ -82,16 +86,15 @@ r.get('/accounts/:id/statement', wrap(async (req, res) => {
 const sumSql = (type, col = 'v.ACCOUNT_ID', from = '@from', to = '@to') =>
   `COALESCE((SELECT SUM(v.AMOUNT) FROM VOUCHER v WHERE ${col} = a.ID AND v.VCH_TYPE = '${type}' AND (${from} IS NULL OR v.VCH_DATE >= ${from}) AND (${to} IS NULL OR v.VCH_DATE <= ${to})), 0)`;
 
-/** Split a profit between partners by SHARE_PCT; the rounding difference goes to the biggest share so the parts add up exactly. */
+/**
+ * Split a profit between partners strictly by SHARE_PCT (33.33% each): every partner gets exactly profit × pct.
+ * Whatever is left after rounding (with 3 × 33.33% that is 0.01% of the profit) is NOT given to anyone;
+ * it stays in the company account. Returns { shares: [...], left }.
+ */
 function splitProfit(profit, partners) {
   const shares = partners.map((a) => round2(profit * Number(a.SHARE_PCT) / 100));
-  const diff = round2(profit - shares.reduce((s, x) => s + x, 0));
-  if (diff !== 0 && partners.length) {
-    let big = 0;
-    partners.forEach((a, i) => { if (Number(a.SHARE_PCT) > Number(partners[big].SHARE_PCT)) big = i; });
-    shares[big] = round2(shares[big] + diff);
-  }
-  return shares;
+  const left = round2(profit - shares.reduce((s, x) => s + x, 0));
+  return { shares, left };
 }
 
 /**
@@ -130,11 +133,15 @@ r.get('/hisab', wrap(async (req, res) => {
       ${sumSql('TRANSFER')} AS TRANSFER_OUT,
       ${sumSql('CAPITAL', 'v.ACCOUNT_ID', '@start')} AS CAPITAL_ALL,
       ${sumSql('DRAWING', 'v.ACCOUNT_ID', '@start')} AS DRAWINGS_ALL
-    FROM ACCOUNT a WHERE a.ACTIVE = 1 ORDER BY CASE a.KIND WHEN 'COMPANY' THEN 0 ELSE 1 END, a.NAME`, { from: date(from), to: date(to), start: date(start) });
+    FROM ACCOUNT a WHERE a.ACTIVE = 1`, { from: date(from), to: date(to), start: date(start) });
+  // NO "ORDER BY" on this statement: with a.* plus ten correlated sub-selects SQL Server Express picks a plan
+  // that takes 15–50 seconds on even 11 vouchers (measured); the same query without ORDER BY takes 0.6 s.
+  // The four rows are sorted here instead: company first, then partners by name.
+  accounts.sort(byKindThenName);
 
   const partners = accounts.filter((a) => a.KIND === 'PARTNER');
-  const periodShares = splitProfit(period.profit, partners);
-  const allShares = splitProfit(cumulative.profit, partners);
+  const { shares: periodShares, left: undistributed } = splitProfit(period.profit, partners);
+  const { shares: allShares, left: undistributedAll } = splitProfit(cumulative.profit, partners);
   partners.forEach((a, i) => {
     a.PROFIT_SHARE = periodShares[i];                                  // this period's share
     a.PROFIT_SHARE_ALL = allShares[i];                                 // every share since the opening date
@@ -148,7 +155,7 @@ r.get('/hisab', wrap(async (req, res) => {
   const totalCash = round2(company.reduce((s, a) => s + Number(a.BALANCE), 0));
   const sharePct = round2(partners.reduce((s, a) => s + Number(a.SHARE_PCT), 0));
   const ownTotal = round2(partners.reduce((s, a) => s + a.OWN_BALANCE, 0));
-  res.json({ success: true, from, to, settledUpTo, totals: { ...period, totalCash, sharePct, ownTotal, allTimeProfit: cumulative.profit }, company, partners });
+  res.json({ success: true, from, to, settledUpTo, totals: { ...period, totalCash, sharePct, ownTotal, allTimeProfit: cumulative.profit, undistributed, undistributedAll }, company, partners });
 }));
 
 export default r;

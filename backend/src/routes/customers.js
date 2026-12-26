@@ -48,13 +48,19 @@ r.get('/customers', wrap(async (req, res) => {
   const status = ['ACTIVE', 'INACTIVE'].includes(String(req.query.status || '').toUpperCase()) ? String(req.query.status).toUpperCase() : null;
   const rows = await query(`${SELECT}
     WHERE (@search = '%%' OR c.NAME LIKE @search OR c.HDD LIKE @search OR c.CONTACT_PERSON LIKE @search OR c.MOBILE LIKE @search OR c.EMAIL LIKE @search OR c.CITY LIKE @search OR c.SOFTWARE_VERSION LIKE @search)
-      AND (@status IS NULL OR c.STATUS = @status)
-    -- HDD code order: DC0001…, DC0002… by the number inside the code; customers without a code come last, by name
-    ORDER BY CASE WHEN c.HDD IS NULL THEN 1 ELSE 0 END,
-             TRY_CAST(SUBSTRING(c.HDD, PATINDEX('%[0-9]%', c.HDD + '0'), 10) AS INT),
-             c.HDD, c.NAME`, { search, status });
+      AND (@status IS NULL OR c.STATUS = @status)`, { search, status });
+  // Sorted here, not with ORDER BY: on this SQL Server, c.* plus the per-customer sub-selects plus an ORDER BY
+  // produced a plan that took seconds (the partner hisab query with the same shape took 15–50 s).
+  // HDD code order: DC0001…, DC0002… by the number inside the code; customers without a code come last, by name.
+  rows.sort(byHddNumber);
   res.json({ success: true, rows: rows.map(withOutstanding) });
 }));
+
+const hddNumber = (hdd) => { const m = /\d+/.exec(hdd || ''); return m ? parseInt(m[0], 10) : Number.POSITIVE_INFINITY; };
+function byHddNumber(x, y) {
+  if (!x.HDD !== !y.HDD) return x.HDD ? -1 : 1;
+  return hddNumber(x.HDD) - hddNumber(y.HDD) || String(x.HDD || '').localeCompare(String(y.HDD || '')) || String(x.NAME).localeCompare(String(y.NAME));
+}
 
 // GET /api/customers/:id — the full picture: details, invoices, receipts, EMI plans
 r.get('/customers/:id', wrap(async (req, res) => {
