@@ -21,8 +21,13 @@ const config = {
   port: env.db.port,
   database: env.db.database,
   ...authConfig(),
-  options: { encrypt: false, trustServerCertificate: true, connectTimeout: 20000, requestTimeout: 60000, useUTC: true },
-  pool: { max: 10, min: 0, idleTimeoutMillis: 300000 },
+  // Timeouts are short on purpose. On Vercel the API runs as a serverless function: a function instance that
+  // was frozen between requests often comes back with a dead socket to SQL Server. With the old 20 s connect /
+  // 60 s request timeouts one such socket made a page take 20–25 s. Now a dead connection is given up in a few
+  // seconds, the pool is thrown away and the retry below opens a fresh one.
+  options: { encrypt: false, trustServerCertificate: true, connectTimeout: 6000, requestTimeout: 15000, useUTC: true },
+  // Few idle connections, closed after one minute: a frozen function cannot keep them alive anyway.
+  pool: { max: 5, min: 0, idleTimeoutMillis: 60000 },
 };
 
 let poolPromise = null;
@@ -34,15 +39,27 @@ export function getPool() {
   return poolPromise;
 }
 
-const TRANSIENT = ['ECONNRESET', 'ETIMEDOUT', 'ETIMEOUT', 'ESOCKET', 'ECONNCLOSED'];
-const isTransient = (e) => TRANSIENT.includes(e?.code || e?.originalError?.code);
+/** Drop the current pool so the next call connects afresh (used after a network error). */
+async function resetPool() {
+  const p = poolPromise;
+  poolPromise = null;
+  if (p) { try { (await p).close(); } catch { /* already dead */ } }
+}
 
-/** Run fn up to 3 times when the failure is a network blip. */
+const TRANSIENT = ['ECONNRESET', 'ETIMEDOUT', 'ETIMEOUT', 'ESOCKET', 'ECONNCLOSED', 'ENOTOPEN', 'EPIPE'];
+const isTransient = (e) => TRANSIENT.includes(e?.code || e?.originalError?.code) || /timeout|closed|socket/i.test(e?.message || '');
+
+/** Run fn up to 3 times when the failure is a network blip; a fresh pool is used for each retry. */
 async function withRetry(fn) {
   let last;
   for (let i = 1; i <= 3; i++) {
     try { return await fn(); }
-    catch (e) { last = e; if (!isTransient(e) || i === 3) throw e; await new Promise((r) => setTimeout(r, 400 * i)); }
+    catch (e) {
+      last = e;
+      if (!isTransient(e) || i === 3) throw e;
+      await resetPool();
+      await new Promise((r) => setTimeout(r, 200 * i));
+    }
   }
   throw last;
 }
@@ -88,6 +105,19 @@ export async function query(text, params = {}, trx = null) {
     return fixDates(result.recordset || []);
   };
   return trx ? run() : withRetry(run);
+}
+
+/**
+ * Run several SELECTs in ONE round trip to SQL Server (statements separated by ';').
+ * Returns one array of rows per statement, in order. Used by the dashboard: 8 small queries
+ * as one batch instead of 8 connections/round trips, which matters a lot over the internet.
+ */
+export async function queryMany(text, params = {}) {
+  return withRetry(async () => {
+    const req = (await getPool()).request();
+    const result = await bind(req, params).query(text);
+    return result.recordsets.map((rs) => fixDates(rs));
+  });
 }
 
 /** Like query() but returns just the first row (or null). */

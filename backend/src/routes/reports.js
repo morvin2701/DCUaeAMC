@@ -1,6 +1,6 @@
 // Dashboard numbers and the graph reports (income, expenses, outstanding).
 import { Router } from 'express';
-import { query, one, date } from '../config/db.js';
+import { query, one, queryMany, date } from '../config/db.js';
 import { wrap } from '../utils/httpError.js';
 import { today, addDays, daysUntil } from '../utils/dates.js';
 import { CUSTOMER_TOTALS_SQL, withOutstanding, round2 } from '../services/ledger.js';
@@ -63,23 +63,25 @@ r.get('/dashboard', wrap(async (_req, res) => {
   const t = today();
   const monthStart = `${t.slice(0, 7)}-01`;
   const yearStart = `${t.slice(0, 4)}-01-01`;
-  const [kpi, cust, outstanding, leads, reminders, expiring, dueSoon, recent] = await Promise.all([
-    one(`SELECT
+  // Everything the home page needs in ONE round trip: eight small SELECTs sent as a single batch.
+  // (Eight parallel queries meant eight connections to the SQL Server over the internet on a cold start.)
+  const [[kpi], [cust], [outstanding], [leads], [reminders], expiring, dueSoon, recent] = await queryMany(`
+    SELECT
         (SELECT COALESCE(SUM(AMOUNT),0) FROM VOUCHER WHERE VCH_TYPE='RECEIPT' AND VCH_DATE >= @m) AS INCOME_MONTH,
         (SELECT COALESCE(SUM(AMOUNT),0) FROM VOUCHER WHERE VCH_TYPE='PAYMENT' AND VCH_DATE >= @m) AS EXPENSE_MONTH,
         (SELECT COALESCE(SUM(AMOUNT),0) FROM VOUCHER WHERE VCH_TYPE='RECEIPT' AND VCH_DATE >= @y) AS INCOME_YEAR,
-        (SELECT COALESCE(SUM(AMOUNT),0) FROM VOUCHER WHERE VCH_TYPE='PAYMENT' AND VCH_DATE >= @y) AS EXPENSE_YEAR`, { m: date(monthStart), y: date(yearStart) }),
-    one("SELECT COUNT(*) AS TOTAL, SUM(CASE WHEN STATUS='ACTIVE' THEN 1 ELSE 0 END) AS ACTIVE FROM CUSTOMER"),
-    one("SELECT (SELECT COALESCE(SUM(AMOUNT),0) FROM INVOICE) - (SELECT COALESCE(SUM(AMOUNT),0) FROM VOUCHER WHERE VCH_TYPE='RECEIPT') AS OUTSTANDING"),
-    one("SELECT COUNT(*) AS OPEN_LEADS, SUM(CASE WHEN NEXT_FOLLOW_UP <= @t THEN 1 ELSE 0 END) AS DUE FROM LEAD WHERE STATUS NOT IN ('WON','LOST')", { t: date(t) }),
-    one(`SELECT SUM(CASE WHEN DUE_DATE < @t THEN 1 ELSE 0 END) AS OVERDUE, SUM(CASE WHEN DUE_DATE BETWEEN @t AND @w THEN 1 ELSE 0 END) AS DUE_WEEK,
-         COALESCE(SUM(CASE WHEN DUE_DATE <= @w THEN AMOUNT - PAID_AMOUNT ELSE 0 END),0) AS AMOUNT_DUE FROM EMI_INSTALLMENT WHERE STATUS <> 'PAID'`, { t: date(t), w: date(addDays(t, 7)) }),
-    query("SELECT TOP 6 ID, NAME, CONTACT_PERSON, MOBILE, END_DATE, AMC_AMOUNT FROM CUSTOMER WHERE STATUS='ACTIVE' AND END_DATE IS NOT NULL AND END_DATE <= @l ORDER BY END_DATE", { l: date(addDays(t, 30)) }),
-    query(`SELECT TOP 6 i.ID, i.DUE_DATE, i.AMOUNT, i.PAID_AMOUNT, i.SEQ_NO, i.STATUS, c.ID AS CUSTOMER_ID, c.NAME AS CUSTOMER_NAME, c.MOBILE
-           FROM EMI_INSTALLMENT i JOIN CUSTOMER c ON c.ID = i.CUSTOMER_ID WHERE i.STATUS <> 'PAID' AND i.DUE_DATE <= @l ORDER BY i.DUE_DATE`, { l: date(addDays(t, 7)) }),
-    query(`SELECT TOP 8 v.ID, v.VCH_NO, v.VCH_DATE, v.VCH_TYPE, v.AMOUNT, v.CATEGORY, v.NARRATION, a.NAME AS ACCOUNT_NAME, c.NAME AS CUSTOMER_NAME
-           FROM VOUCHER v JOIN ACCOUNT a ON a.ID = v.ACCOUNT_ID LEFT JOIN CUSTOMER c ON c.ID = v.CUSTOMER_ID ORDER BY v.VCH_DATE DESC, v.VCH_NO DESC`),
-  ]);
+        (SELECT COALESCE(SUM(AMOUNT),0) FROM VOUCHER WHERE VCH_TYPE='PAYMENT' AND VCH_DATE >= @y) AS EXPENSE_YEAR;
+    SELECT COUNT(*) AS TOTAL, SUM(CASE WHEN STATUS='ACTIVE' THEN 1 ELSE 0 END) AS ACTIVE FROM CUSTOMER;
+    SELECT (SELECT COALESCE(SUM(AMOUNT),0) FROM INVOICE) - (SELECT COALESCE(SUM(AMOUNT),0) FROM VOUCHER WHERE VCH_TYPE='RECEIPT') AS OUTSTANDING;
+    SELECT COUNT(*) AS OPEN_LEADS, SUM(CASE WHEN NEXT_FOLLOW_UP <= @t THEN 1 ELSE 0 END) AS DUE FROM LEAD WHERE STATUS NOT IN ('WON','LOST');
+    SELECT SUM(CASE WHEN DUE_DATE < @t THEN 1 ELSE 0 END) AS OVERDUE, SUM(CASE WHEN DUE_DATE BETWEEN @t AND @w THEN 1 ELSE 0 END) AS DUE_WEEK,
+         COALESCE(SUM(CASE WHEN DUE_DATE <= @w THEN AMOUNT - PAID_AMOUNT ELSE 0 END),0) AS AMOUNT_DUE FROM EMI_INSTALLMENT WHERE STATUS <> 'PAID';
+    SELECT TOP 6 ID, NAME, CONTACT_PERSON, MOBILE, END_DATE, AMC_AMOUNT FROM CUSTOMER WHERE STATUS='ACTIVE' AND END_DATE IS NOT NULL AND END_DATE <= @l30 ORDER BY END_DATE;
+    SELECT TOP 6 i.ID, i.DUE_DATE, i.AMOUNT, i.PAID_AMOUNT, i.SEQ_NO, i.STATUS, c.ID AS CUSTOMER_ID, c.NAME AS CUSTOMER_NAME, c.MOBILE
+           FROM EMI_INSTALLMENT i JOIN CUSTOMER c ON c.ID = i.CUSTOMER_ID WHERE i.STATUS <> 'PAID' AND i.DUE_DATE <= @w ORDER BY i.DUE_DATE;
+    SELECT TOP 8 v.ID, v.VCH_NO, v.VCH_DATE, v.VCH_TYPE, v.AMOUNT, v.CATEGORY, v.NARRATION, a.NAME AS ACCOUNT_NAME, c.NAME AS CUSTOMER_NAME
+           FROM VOUCHER v JOIN ACCOUNT a ON a.ID = v.ACCOUNT_ID LEFT JOIN CUSTOMER c ON c.ID = v.CUSTOMER_ID ORDER BY v.VCH_DATE DESC, v.VCH_NO DESC;`,
+    { m: date(monthStart), y: date(yearStart), t: date(t), w: date(addDays(t, 7)), l30: date(addDays(t, 30)) });
   for (const c of expiring) c.DAYS = daysUntil(c.END_DATE);
   for (const i of dueSoon) i.DAYS = daysUntil(i.DUE_DATE);
   res.json({
